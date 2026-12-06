@@ -380,8 +380,8 @@ implementa siguiendo el **patrón de `christoffel`**: función genérica de `(sp
 `metric`, `metric_inverse` y derivadas por Duales; sirve para cualquier métrica.
 **No se planifica por adelantado:** el usuario pide cada función cuando la necesita.
 Descartado: jerarquía de simetrías, Killing a mano, descubrimiento de Killing, `lapse2`.
-Recordatorio: el horizonte de eventos no es local (no encaja en el patrón); para callbacks usar
-criterios locales (p. ej. Kretschmann / frecuencia para captura, radio de coordenadas para escape).
+Pendiente: cálculo del horizonte de eventos. Mientras tanto, el radio mínimo $R_{\min}$ de las regiones
+lo elige el usuario (por ejemplo $r_+ + 0.05$, como en Skylight).
 
 ---
 

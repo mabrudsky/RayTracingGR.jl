@@ -4,9 +4,8 @@
 [![Dev](https://img.shields.io/badge/docs-dev-blue.svg)](https://mabrudsky.github.io/RayTracingGR.jl/dev/)
 [![Build Status](https://github.com/mabrudsky/RayTracingGR.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/mabrudsky/RayTracingGR.jl/actions/workflows/CI.yml?query=branch%3Amain)
 
-Trazado de rayos (*ray tracing*) de fotones en Relatividad General, pensado para correr en **GPU**.
-Integra las ecuaciones de las geodésicas nulas, y opcionalmente el transporte paralelo de una base de
-polarización, sobre un espacio-tiempo curvo. Usa ensembles de
+Trazado de rayos (*ray tracing*) en Relatividad General, pensado para correr tanto en **CPU** como en **GPU**.
+Integra la ecuación de geodésicas nulas, y del transporte paralelo, sobre un espacio-tiempo curvo. Usa ensembles de
 [DiffEqGPU.jl](https://github.com/SciML/DiffEqGPU.jl) para propagar muchos rayos en paralelo.
 
 > **Estado:** en desarrollo (v0.1.0). Hoy se pueden usar la métrica de Kerr en coordenadas de
@@ -48,7 +47,7 @@ g  = metric(bl, q)                                     # mismas funciones para c
 
 `M` y `a` tienen que ser los dos `Float32` o los dos `Float64`. Además, se exige `M ≥ 0` y `|a| ≤ M`.
 
-Propagar rayos (cada columna de `initial_data` es un rayo, `(t, x, y, z, kᵗ, kˣ, kʸ, kᶻ)`):
+Ray tracing (cada columna de `initial_data` es un rayo, `(t, x, y, z, kᵗ, kˣ, kʸ, kᶻ)`):
 
 ```julia
 using RayTracingGR, StaticArrays, KernelAbstractions
@@ -92,8 +91,7 @@ La región (`region`) dice dónde se detiene cada rayo. Hay dos:
 
 $r$ es el radio de cada sistema de coordenadas (`coordinate_radius`) y $z = r\cos\theta$ la altura sobre el
 plano ecuatorial (`coordinate_z`); las dos regiones funcionan en Kerr-Schild y en Boyer-Lindquist.
-$R_{\min}$ lo elige el usuario (por ejemplo $r_+ + 0.05$, como en Skylight): la librería no calcula el
-horizonte, porque no es una cantidad local.
+Por ahora $R_{\min}$ lo elige el usuario (por ejemplo $r_+ + 0.05$, como en Skylight).
 
 **Cómo funciona.** Cada región define dos funciones:
 
