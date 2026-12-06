@@ -1,6 +1,7 @@
 module RayTracingGR
     import ForwardDiff: Dual, Partials, partials, derivative, value
     using StaticArrays
+    import LinearAlgebra: dot
     import KernelAbstractions: Backend, CPU, GPU, get_backend, supports_float64
     import SciMLBase: ODEProblem, EnsembleProblem, remake, solve, EnsembleThreads, AbstractODEAlgorithm,
                       VectorContinuousCallback, DiscreteCallback, terminate!, change_t_via_interpolation!
@@ -16,7 +17,7 @@ module RayTracingGR
     export Kerr
     
     # Export spacetime functions
-    export metric, metric_inverse, christoffel, coordinate_radius, coordinate_z
+    export metric, metric_inverse, christoffel, coordinate_radius, coordinate_z, equatorial_coordinate
 
     # Export integration regions (callbacks)
     export PulsarRegion, AccretionDiskRegion, boundary_callback

@@ -25,16 +25,15 @@ end
     ks = Kerr.KerrSchildCoordinates(1.0, 0.1)
     bl = Kerr.BoyerLindquistCoordinates(1.0, 0.1)
     # Boyer-Lindquist (t, r, θ, φ): inside, on the borders and outside
-    @test RTC.inner_boundary(bl, region, SVector(0.0, 10.0, 1.0, 0.5)) > 0
-    @test RTC.outer_boundary(bl, region, SVector(0.0, 10.0, 1.0, 0.5)) > 0
-    @test RTC.inner_boundary(bl, region, SVector(0.0,  5.0, 1.0, 0.5)) == 0
-    @test RTC.outer_boundary(bl, region, SVector(0.0, 50.0, 1.0, 0.5)) == 0
-    @test RTC.inner_boundary(bl, region, SVector(0.0,  4.0, 1.0, 0.5)) < 0
-    @test RTC.outer_boundary(bl, region, SVector(0.0, 60.0, 1.0, 0.5)) < 0
+    @test RTC.radial_boundary(bl, region, SVector(0.0, 10.0, 1.0, 0.5)) > 0
+    @test RTC.radial_boundary(bl, region, SVector(0.0,  5.0, 1.0, 0.5)) == 0
+    @test RTC.radial_boundary(bl, region, SVector(0.0, 50.0, 1.0, 0.5)) == 0
+    @test RTC.radial_boundary(bl, region, SVector(0.0,  4.0, 1.0, 0.5)) < 0
+    @test RTC.radial_boundary(bl, region, SVector(0.0, 60.0, 1.0, 0.5)) < 0
     # Kerr-Schild (t, x, y, z): on the axis r = |z|
-    @test RTC.inner_boundary(ks, region, SVector(0.0, 0.0, 0.0, 10.0)) > 0
-    @test RTC.inner_boundary(ks, region, SVector(0.0, 0.0, 0.0,  4.0)) < 0
-    @test RTC.outer_boundary(ks, region, SVector(0.0, 0.0, 0.0, 60.0)) < 0
+    @test RTC.radial_boundary(ks, region, SVector(0.0, 0.0, 0.0, 10.0)) > 0
+    @test RTC.radial_boundary(ks, region, SVector(0.0, 0.0, 0.0,  4.0)) < 0
+    @test RTC.radial_boundary(ks, region, SVector(0.0, 0.0, 0.0, 60.0)) < 0
 end
 
 # Photons emitted between r = 8 and r = 15 in random-like directions, in Kerr-Schild coordinates

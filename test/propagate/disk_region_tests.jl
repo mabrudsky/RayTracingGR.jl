@@ -30,11 +30,19 @@ end
     @test coordinate_z(ks, SVector(0.0, 1.0, 2.0, 3.0)) == 3.0
     @test coordinate_z(bl, SVector(0.0, 10.0, π / 3, 0.5)) ≈ 10.0 * cos(π / 3)
     @test abs(coordinate_z(bl, SVector(0.0, 10.0, π / 2, 0.5))) < 1e-14       # equatorial plane
+    # equatorial_coordinate: zero on the plane, > 0 above it (z in Kerr-Schild, π/2 - θ in Boyer-Lindquist)
+    @test equatorial_coordinate(ks, SVector(0.0, 1.0, 2.0, 3.0)) == 3.0
+    @test equatorial_coordinate(bl, SVector(0.0, 10.0, π / 3, 0.5)) ≈ π / 6
+    @test equatorial_coordinate(bl, SVector(0.0, 10.0, 2π / 3, 0.5)) ≈ -π / 6
+    @test equatorial_coordinate(bl, SVector(0.0, 10.0, π / 2, 0.5)) == 0
+    bl32 = Kerr.BoyerLindquistCoordinates(1f0, 0.5f0)
+    @test equatorial_coordinate(bl32, SVector(0f0, 10f0, 1f0, 0.5f0)) isa Float32
 
     disk = AccretionDiskRegion(2.0, 60.0, 4.0, 15.0)
     # Boyer-Lindquist (t, r, θ, φ): surfaces R_in, R_out and the equatorial plane
-    @test RTD.inner_boundary(bl, disk, SVector(0.0,  1.5, 1.0, 0.0)) < 0       # inside R_in
-    @test RTD.outer_boundary(bl, disk, SVector(0.0, 70.0, 1.0, 0.0)) < 0       # beyond R_out
+    @test RTD.radial_boundary(bl, disk, SVector(0.0, 10.0, 1.0, 0.0)) > 0      # between R_in and R_out
+    @test RTD.radial_boundary(bl, disk, SVector(0.0,  1.5, 1.0, 0.0)) < 0      # inside R_in
+    @test RTD.radial_boundary(bl, disk, SVector(0.0, 70.0, 1.0, 0.0)) < 0      # beyond R_out
     @test RTD.equatorial_plane(bl, disk, SVector(0.0, 10.0, 1.0, 0.0)) > 0     # above the plane
     @test RTD.equatorial_plane(bl, disk, SVector(0.0, 10.0, 2.0, 0.0)) < 0     # below the plane
     # Where the equatorial plane stops the ray

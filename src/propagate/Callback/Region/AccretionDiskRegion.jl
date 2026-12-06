@@ -27,19 +27,15 @@ AccretionDiskRegion(R_in::Real, R_out::Real, R_disk_in::Real, R_disk_out::Real) 
                         "$(typeof(R_in)), $(typeof(R_out)), $(typeof(R_disk_in)), $(typeof(R_disk_out))."))
 
 #------------------------------ surfaces ---------------------------------
-@inline function inner_boundary(spacetime::AbstractSpacetime, region::AccretionDiskRegion, x::SVector{4})
-    R_in = region.R_in
-    r    = coordinate_radius(spacetime, x)
-    return r - R_in
-end
-
-@inline function outer_boundary(spacetime::AbstractSpacetime, region::AccretionDiskRegion, x::SVector{4})
+# Zero at r = R_in and at r = R_out
+@inline function radial_boundary(spacetime::AbstractSpacetime, region::AccretionDiskRegion, x::SVector{4})
+    R_in  = region.R_in
     R_out = region.R_out
     r     = coordinate_radius(spacetime, x)
-    return R_out - r
+    return (r - R_in) * (R_out - r)
 end
 
-@inline equatorial_plane(spacetime::AbstractSpacetime, region::AccretionDiskRegion, x::SVector{4}) = coordinate_z(spacetime, x)
+@inline equatorial_plane(spacetime::AbstractSpacetime, region::AccretionDiskRegion, x::SVector{4}) = equatorial_coordinate(spacetime, x)
 
 @inline function on_disk(spacetime::AbstractSpacetime, region::AccretionDiskRegion, x::SVector{4})
     R_disk_in  = region.R_disk_in
@@ -55,9 +51,8 @@ function condition_disk(out, u, t, integrator)
     region    = p.region
     x         = SVector(u[1], u[2], u[3], u[4])
 
-    out[1] = inner_boundary(spacetime, region, x)
-    out[2] = outer_boundary(spacetime, region, x)
-    out[3] = equatorial_plane(spacetime, region, x)
+    out[1] = radial_boundary(spacetime, region, x)
+    out[2] = equatorial_plane(spacetime, region, x)
 end
 
 # events[i] ≠ 0: surface i was crossed. The equatorial plane only stops the ray on the disk.
@@ -68,13 +63,13 @@ function affect_disk!(integrator, events)
     u         = integrator.u
     x         = SVector(u[1], u[2], u[3], u[4])
 
-    crosses_boundary = events[1] != 0 || events[2] != 0
-    hits_disk        = events[3] != 0 && on_disk(spacetime, region, x)
+    crosses_boundary = events[1] != 0
+    hits_disk        = events[2] != 0 && on_disk(spacetime, region, x)
     (crosses_boundary || hits_disk) && terminate!(integrator)
 end
 
 boundary_callback(::AccretionDiskRegion, ::CPU) =
-    VectorContinuousCallback(condition_disk, affect_disk!, 3; save_positions = (false, false))
+    VectorContinuousCallback(condition_disk, affect_disk!, 2; save_positions = (false, false))
 
 #-------------------------------- GPU ------------------------------------
 @inline function condition_disk_gpu(u, t, integrator)
@@ -86,9 +81,7 @@ boundary_callback(::AccretionDiskRegion, ::CPU) =
     xprev     = SVector(uprev[1], uprev[2], uprev[3], uprev[4])
 
     crosses_plane = signbit(equatorial_plane(spacetime, region, xprev)) != signbit(equatorial_plane(spacetime, region, x))
-    return inner_boundary(spacetime, region, x) <= 0 ||
-           outer_boundary(spacetime, region, x) <= 0 ||
-           (on_disk(spacetime, region, x) && crosses_plane)
+    return radial_boundary(spacetime, region, x) <= 0 || (on_disk(spacetime, region, x) && crosses_plane)
 end
 
 @inline function affect_disk_gpu!(integrator)
@@ -98,10 +91,8 @@ end
     u         = integrator.u
     x         = SVector(u[1], u[2], u[3], u[4])
 
-    if inner_boundary(spacetime, region, x) <= 0
-        move_to_crossing!(integrator, inner_boundary)
-    elseif outer_boundary(spacetime, region, x) <= 0
-        move_to_crossing!(integrator, outer_boundary)
+    if radial_boundary(spacetime, region, x) <= 0
+        move_to_crossing!(integrator, radial_boundary)
     else
         move_to_crossing!(integrator, equatorial_plane)
     end

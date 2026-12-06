@@ -131,3 +131,12 @@ end
 #    z = r cos θ, the same z as in Kerr-Schild coordinates.               #
 # ======================================================================= #
 @inline coordinate_z(spacetime::BoyerLindquistCoordinates, point::SVector{4,T}) where T = point[2] * cos(point[3])
+
+# ======================================================================= #
+# 5) equatorial_coordinate(spacetime, point) -> zero on the equatorial    #
+#    plane, > 0 above it: π/2 - θ (no cosine, unlike coordinate_z).       #
+# ======================================================================= #
+@inline function equatorial_coordinate(spacetime::BoyerLindquistCoordinates, point::SVector{4,T}) where T
+    θ = point[3]
+    return T(π / 2.0) - θ
+end

@@ -129,3 +129,9 @@ end
 #    z = r cos θ. In Kerr-Schild it is the coordinate z itself.           #
 # ======================================================================= #
 @inline coordinate_z(spacetime::KerrSchildCoordinates, point::SVector{4,T}) where T = point[4]
+
+# ======================================================================= #
+# 5) equatorial_coordinate(spacetime, point) -> zero on the equatorial    #
+#    plane, > 0 above it. In Kerr-Schild it is z.                         #
+# ======================================================================= #
+@inline equatorial_coordinate(spacetime::KerrSchildCoordinates, point::SVector{4,T}) where T = point[4]

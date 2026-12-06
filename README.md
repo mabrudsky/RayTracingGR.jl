@@ -91,21 +91,27 @@ La región (`region`) dice dónde se detiene cada rayo. Hay dos:
 
 **`PulsarRegion(R_in, R_out)`**, por ejemplo `PulsarRegion(R_in = 5.0, R_out = 50.0)`:
 
-- `R_in`: radio de la estrella. El rayo se detiene en $r = R_{\text{in}}$ (`inner_boundary`).
-- `R_out`: radio de escape. El rayo se detiene en $r = R_{\text{out}}$ (`outer_boundary`).
+- `R_in`: radio de la estrella. El rayo se detiene en $r = R_{\text{in}}$.
+- `R_out`: radio de escape. El rayo se detiene en $r = R_{\text{out}}$.
+- Superficie: `radial_boundary` $= (r - R_{\text{in}})(R_{\text{out}} - r)$, que vale cero en los dos radios.
 
 **`AccretionDiskRegion(R_in, R_out, R_disk_in, R_disk_out)`**, por ejemplo
 `AccretionDiskRegion(R_in = 1.85, R_out = 6000.0, R_disk_in = 1.85, R_disk_out = 15.0)`:
 
-- `R_in`: el rayo cae al agujero negro y se detiene en $r = R_{\text{in}}$ (`inner_boundary`). Por ahora lo
-  elige el usuario (por ejemplo $r_+ + 0.05$, como en Skylight).
-- `R_out`: radio de escape. El rayo se detiene en $r = R_{\text{out}}$ (`outer_boundary`).
+- `R_in`: el rayo cae al agujero negro y se detiene en $r = R_{\text{in}}$. Por ahora lo elige el usuario
+  (por ejemplo $r_+ + 0.05$, como en Skylight).
+- `R_out`: radio de escape. El rayo se detiene en $r = R_{\text{out}}$.
+- Los dos radios son una sola superficie, `radial_boundary` $= (r - R_{\text{in}})(R_{\text{out}} - r)$, como en
+  el púlsar.
 - `R_disk_in`, `R_disk_out`: bordes interior y exterior del disco, sobre el plano $z = 0$
   (`equatorial_plane`). El rayo se detiene si cruza el plano con $R_{\text{disk,in}} \le r \le R_{\text{disk,out}}$
   (`on_disk`); si lo cruza afuera, sigue.
 
 $r$ es el radio de cada sistema de coordenadas (`coordinate_radius`) y $z = r\cos\theta$ la altura sobre el
-plano ecuatorial (`coordinate_z`); las dos regiones funcionan en Kerr-Schild y en Boyer-Lindquist.
+plano ecuatorial (`coordinate_z`). Para detectar el cruce del plano, `equatorial_plane` usa
+`equatorial_coordinate`, que vale cero en el plano y es positiva arriba sin calcular cosenos: $z$ en
+Kerr-Schild y $\pi/2 - \theta$ en Boyer-Lindquist. Las dos regiones funcionan en Kerr-Schild y en
+Boyer-Lindquist.
 
 **Cómo funciona.** Cada región tiene un archivo en `src/propagate/Callback/Region/` con sus superficies y
 sus funciones `condition` y `affect!`, como en DifferentialEquations.jl. La región viaja en los parámetros
@@ -209,8 +215,9 @@ Todo el código que corre dentro de un kernel de GPU sigue estas reglas:
 # Rendimiento
 
 ¿Cuánto cuesta, dado un estado $u_n$ de un rayo, obtener el siguiente $u_{n+1}$? Es un paso de integración
-completo, igual al que hace la simulación entre dos estados: las 16 evaluaciones del lado derecho $f(u)$
-de `Vern9`, la combinación de las etapas, el control del error y el chequeo del borde del callback. Se mide
+completo, igual al que hace la simulación entre dos estados: las evaluaciones del lado derecho $f(u)$ (16
+etapas de `Vern9`, más 10 que necesita la interpolación con la que el callback busca el cruce del borde),
+la combinación de las etapas, el control del error y el chequeo del borde. Se mide
 con dos tolerancias: $5\,\varepsilon_{\text{Float64}} \approx 1.1\times10^{-15}$ (la de RayTracingGR por
 defecto) y $10^{-13}$ (la de Skylight).
 
@@ -218,12 +225,14 @@ defecto) y $10^{-13}$ (la de Skylight).
 
 | CPU, Float64 | Tolerancia | Un paso $u_n \to u_{n+1}$ | Una trayectoria completa (emisión → borde) |
 |---|---|---|---|
-| Geodésica | $5\,\varepsilon$ | $\approx 4.7\ \mu\text{s}$ | $\approx 73$ pasos $\to \approx 0.34\ \text{ms}$ |
-| Geodésica | $10^{-13}$ | $\approx 4.8\ \mu\text{s}$ | $\approx 36$ pasos $\to \approx 0.17\ \text{ms}$ |
-| Transporte paralelo | $5\,\varepsilon$ | $\approx 6.2\ \mu\text{s}$ | $\approx 68$ pasos $\to \approx 0.42\ \text{ms}$ |
-| Transporte paralelo | $10^{-13}$ | $\approx 6.2\ \mu\text{s}$ | $\approx 34$ pasos $\to \approx 0.21\ \text{ms}$ |
+| Geodésica | $5\,\varepsilon$ | $\approx 4.7\ \mu\text{s}$ | $\approx 72$ pasos $\to \approx 0.34\ \text{ms}$ |
+| Geodésica | $10^{-13}$ | $\approx 4.7\ \mu\text{s}$ | $\approx 35$ pasos $\to \approx 0.16\ \text{ms}$ |
+| Transporte paralelo | $5\,\varepsilon$ | $\approx 4.8\ \mu\text{s}$ | $\approx 68$ pasos $\to \approx 0.33\ \text{ms}$ |
+| Transporte paralelo | $10^{-13}$ | $\approx 4.8\ \mu\text{s}$ | $\approx 33$ pasos $\to \approx 0.16\ \text{ms}$ |
 
 El costo de un paso no depende de la tolerancia; con $10^{-13}$ la trayectoria necesita la mitad de pasos.
+El transporte paralelo cuesta casi lo mismo que la geodésica: $\Gamma^\lambda{}_{\mu\nu}k^\mu$ se calcula una
+vez y se usa para las tres ecuaciones ($k$, $e_x$, $e_y$).
 
 Cómo se mide (`benchmark/integration_step.jl`, BenchmarkTools):
 
@@ -236,11 +245,12 @@ Cómo se mide (`benchmark/integration_step.jl`, BenchmarkTools):
 
 Notas:
 
-- Entre corridas el resultado varía poco (en tres corridas con $5\,\varepsilon$: geodésica $4.7$ a
-  $4.8\ \mu\text{s}$, transporte paralelo $6.2$ a $6.3\ \mu\text{s}$).
-- Una trayectoria tarda (pasos) $\times$ (costo de un paso), más un costo fijo de $\approx 20\ \mu\text{s}$
-  por cada llamada a `propagate` (armar el problema y devolver el resultado), que se reparte entre todos
-  los rayos de la llamada.
+- Entre corridas el resultado varía poco (en tres corridas: geodésica $4.6$ a $4.7\ \mu\text{s}$,
+  transporte paralelo $4.8$ a $4.9\ \mu\text{s}$).
+- Una trayectoria tarda (pasos) $\times$ (costo de un paso), más un costo fijo por cada llamada a
+  `propagate` (armar el problema y devolver el resultado), que se reparte entre todos los rayos de la
+  llamada. Es chico frente a una trayectoria: medido como `propagate` de un rayo menos `solve` del mismo
+  rayo ($\approx 330\ \mu\text{s}$), da entre $1$ y $30\ \mu\text{s}$ según la corrida.
 
 Para volver a medir y regenerar el gráfico:
 
@@ -298,8 +308,8 @@ spacetime/
 ├── christoffel.jl            # christoffel genérico (fallback) vía ForwardDiff
 └── Kerr/
     ├── Kerr.jl               # submódulo `Kerr`
-    ├── KerrSchildCoordinates.jl  # struct + metric, metric_inverse, numtype, coordinate_radius, coordinate_z
-    └── BoyerLindquistCoordinates.jl  # struct + metric, metric_inverse, numtype
+    ├── KerrSchildCoordinates.jl  # struct + metric, metric_inverse, numtype, coordinate_radius, coordinate_z, equatorial_coordinate
+    └── BoyerLindquistCoordinates.jl  # struct + metric, metric_inverse, numtype, coordinate_radius, coordinate_z, equatorial_coordinate
 ```
 
 </details>
