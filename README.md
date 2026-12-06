@@ -50,10 +50,17 @@ g  = metric(bl, q)                                     # mismas funciones para c
 Ray tracing (cada columna de `initial_data` es un rayo, `(t, x, y, z, kᵗ, kˣ, kʸ, kᶻ)`):
 
 ```julia
-using RayTracingGR, StaticArrays, KernelAbstractions
+using RayTracingGR, StaticArrays
 using OrdinaryDiffEqTsit5   # solo para el segundo ejemplo (alg = Tsit5())
 
 st     = Kerr.KerrSchildCoordinates(M = 1.0, a = 0.1)
+
+# 4 rayos nulos (uno por columna) que salen de x = 10 en dirección -x, con y = 0, 3, 6, 9
+initial_data = hcat([0.0, 10.0, 0.0, 0.0, 1.00000000025, -1.0, 0.0, 0.0],
+                    [0.0, 10.0, 3.0, 0.0, 1.00015031703, -1.0, 0.0, 0.0],
+                    [0.0, 10.0, 6.0, 0.0, 1.00167458108, -1.0, 0.0, 0.0],
+                    [0.0, 10.0, 9.0, 0.0, 1.00488376402, -1.0, 0.0, 0.0])
+
 config = Configuration(spacetime = st,
                        equations = GeodesicEquationsVacuum(),
                        backend   = CPU(),
