@@ -53,15 +53,13 @@ Ray tracing (cada columna de `initial_data` es un rayo, `(t, x, y, z, kᵗ, kˣ,
 using RayTracingGR, StaticArrays
 using OrdinaryDiffEqTsit5   # solo para el segundo ejemplo (alg = Tsit5())
 
-st     = Kerr.KerrSchildCoordinates(M = 1.0, a = 0.1)
-
 # 4 rayos nulos (uno por columna) que salen de x = 10 en dirección -x, con y = 0, 3, 6, 9
 initial_data = hcat([0.0, 10.0, 0.0, 0.0, 1.00000000025, -1.0, 0.0, 0.0],
                     [0.0, 10.0, 3.0, 0.0, 1.00015031703, -1.0, 0.0, 0.0],
                     [0.0, 10.0, 6.0, 0.0, 1.00167458108, -1.0, 0.0, 0.0],
                     [0.0, 10.0, 9.0, 0.0, 1.00488376402, -1.0, 0.0, 0.0])
 
-config = Configuration(spacetime = st,
+config = Configuration(spacetime = Kerr.KerrSchildCoordinates(M = 1.0, a = 0.1),
                        equations = GeodesicEquationsVacuum(),
                        backend   = CPU(),
                        u0        = SVector{8}(initial_data[:, 1]),
@@ -91,39 +89,38 @@ final = propagate(configuration = config,
 
 La región (`region`) dice dónde se detiene cada rayo. Hay dos:
 
-| Región | El rayo se detiene | Ejemplo |
-|---|---|---|
-| `PulsarRegion(R_in, R_out)` | en $r = R_{\text{in}}$ (pega en la estrella) o en $r = R_{\text{out}}$ (escapa) | `PulsarRegion(R_in = 5.0, R_out = 50.0)` |
-| `AccretionDiskRegion(R_min, R_max, R_in, R_out)` | al cruzar el plano ecuatorial **dentro** del disco ($R_{\text{in}} \le r \le R_{\text{out}}$), en $r = R_{\min}$ (cae al agujero negro) o en $r = R_{\max}$ (escapa). Si cruza el plano **afuera** del disco, sigue. | `AccretionDiskRegion(R_min = 1.85, R_max = 6000.0, R_in = 1.85, R_out = 15.0)` |
+**`PulsarRegion(R_in, R_out)`**, por ejemplo `PulsarRegion(R_in = 5.0, R_out = 50.0)`:
+
+- `R_in`: radio de la estrella. El rayo se detiene en $r = R_{\text{in}}$ (`inner_boundary`).
+- `R_out`: radio de escape. El rayo se detiene en $r = R_{\text{out}}$ (`outer_boundary`).
+
+**`AccretionDiskRegion(R_in, R_out, R_disk_in, R_disk_out)`**, por ejemplo
+`AccretionDiskRegion(R_in = 1.85, R_out = 6000.0, R_disk_in = 1.85, R_disk_out = 15.0)`:
+
+- `R_in`: el rayo cae al agujero negro y se detiene en $r = R_{\text{in}}$ (`inner_boundary`). Por ahora lo
+  elige el usuario (por ejemplo $r_+ + 0.05$, como en Skylight).
+- `R_out`: radio de escape. El rayo se detiene en $r = R_{\text{out}}$ (`outer_boundary`).
+- `R_disk_in`, `R_disk_out`: bordes interior y exterior del disco, sobre el plano $z = 0$
+  (`equatorial_plane`). El rayo se detiene si cruza el plano con $R_{\text{disk,in}} \le r \le R_{\text{disk,out}}$
+  (`on_disk`); si lo cruza afuera, sigue.
 
 $r$ es el radio de cada sistema de coordenadas (`coordinate_radius`) y $z = r\cos\theta$ la altura sobre el
 plano ecuatorial (`coordinate_z`); las dos regiones funcionan en Kerr-Schild y en Boyer-Lindquist.
-Por ahora $R_{\min}$ lo elige el usuario (por ejemplo $r_+ + 0.05$, como en Skylight).
 
-**Cómo funciona.** Cada región define dos funciones:
+**Cómo funciona.** Cada región tiene un archivo en `src/propagate/Callback/Region/` con sus superficies y
+sus funciones `condition` y `affect!`, como en DifferentialEquations.jl. La región viaja en los parámetros
+`p` del integrador, junto con el espacio-tiempo.
 
-1. `region_condition(region, spacetime, x)`: una función $c(x)$ que **cambia de signo** en cada superficie
-   donde el rayo puede detenerse. Para el púlsar $c = (r - R_{\text{in}})(R_{\text{out}} - r)$; para el disco
-
-   $$
-   c = (r - R_{\min})\,(R_{\max} - r)\; z ,
-   $$
-
-   que cambia de signo en $r = R_{\min}$, en $r = R_{\max}$ y en el plano $z = 0$.
-2. `stops_at_boundary(region, spacetime, x)`: en el punto donde $c$ cambió de signo, decide si el rayo se
-   detiene. Por defecto siempre (púlsar). Para el disco, en el plano solo si $R_{\text{in}} \le r \le R_{\text{out}}$.
-
-El callback que arma `propagate` usa esas dos funciones, igual en CPU y en GPU:
-
-| | CPU (`ContinuousCallback`) | GPU (`DiscreteCallback`, todo `@inline` e isbits) |
+| | CPU (`VectorContinuousCallback`) | GPU (`DiscreteCallback`, todo `@inline` e isbits) |
 |---|---|---|
-| Detecta el cruce | el `ContinuousCallback` busca la raíz de $c$ | $c$ cambió de signo entre el paso anterior y el actual |
-| Ubica el cruce | búsqueda de raíz del `ContinuousCallback` | bisección sobre la interpolación del paso |
-| Si `stops_at_boundary` es verdadero | detiene el rayo en el cruce | lleva el estado al cruce, un paso de Newton lo deja sobre $c = 0$ y detiene el rayo |
-| Si es falso | el rayo sigue | no toca el integrador: el rayo sigue |
+| `condition` | una componente por superficie; DiffEq busca la raíz de la que cambió de signo | al final de cada paso: el rayo cruzó un borde, o $z$ cambió de signo entre $z_{n-1}$ y $z_n$ estando sobre el disco |
+| `affect!` | `terminate!` (en el disco, el plano solo sobre el disco) | `move_to_crossing!`: bisección sobre la interpolación del paso y un paso de Newton sobre la superficie cruzada; después `terminate!` |
 
-Para agregar una región nueva: un archivo en `src/propagate/Callback/Region/` con el `struct` (isbits), su
-`region_condition` y, si algún cruce no debe detener el rayo, su `stops_at_boundary`.
+En GPU no se usa `ContinuousCallback`: con `EnsembleGPUKernel` el integrador se queda sin memoria (DiffEqGPU
+issue #219).
+
+Para agregar una región nueva: un archivo en `src/propagate/Callback/Region/` con el `struct` (isbits), sus
+superficies y su `boundary_callback` para CPU y para GPU.
 
 ## Convenciones
 
@@ -220,8 +217,8 @@ y el chequeo del borde del callback.
 
 | CPU, Float64 | Un paso $u_n \to u_{n+1}$ | Una trayectoria completa (emisión → borde) |
 |---|---|---|
-| Geodésica | $\approx 4.5\ \mu\text{s}$ | $\approx 73$ pasos $\to \approx 0.33\ \text{ms}$ |
-| Transporte paralelo | $\approx 6.0\ \mu\text{s}$ | $\approx 68$ pasos $\to \approx 0.41\ \text{ms}$ |
+| Geodésica | $\approx 4.7\ \mu\text{s}$ | $\approx 73$ pasos $\to \approx 0.34\ \text{ms}$ |
+| Transporte paralelo | $\approx 6.2\ \mu\text{s}$ | $\approx 68$ pasos $\to \approx 0.42\ \text{ms}$ |
 
 Cómo se mide (`benchmark/integration_step.jl`, BenchmarkTools):
 
@@ -234,8 +231,9 @@ Cómo se mide (`benchmark/integration_step.jl`, BenchmarkTools):
 
 Notas:
 
-- Entre corridas el resultado varía un ~10 % (geodésica: $4.3$ a $4.8\ \mu\text{s}$).
-- Una trayectoria tarda (pasos) $\times$ (costo de un paso), más un costo fijo de $\approx 18\ \mu\text{s}$
+- Entre corridas el resultado varía poco (en tres corridas: geodésica $4.7$ a $4.8\ \mu\text{s}$, transporte
+  paralelo $6.2$ a $6.3\ \mu\text{s}$).
+- Una trayectoria tarda (pasos) $\times$ (costo de un paso), más un costo fijo de $\approx 20\ \mu\text{s}$
   por cada llamada a `propagate` (armar el problema y devolver el resultado), que se reparte entre todos
   los rayos de la llamada.
 
@@ -279,12 +277,11 @@ RayTracingGR.jl/
 │   │   ├── equations.jl              # RHS: geodésica y transporte paralelo
 │   │   ├── ensemble.jl               # tipos de ecuaciones, rhs + Ensemble_Problem
 │   │   ├── Callback/
-│   │   │   ├── callback.jl           # punto de entrada: declara region_condition y boundary_callback + includes
-│   │   │   ├── Region/
-│   │   │   │   ├── PulsarRegion.jl   # struct + constructores + region_condition
-│   │   │   │   └── AccretionDiskRegion.jl  # disco: region_condition + stops_at_boundary
-│   │   │   ├── boundary_callback_cpu.jl  # CPU: ContinuousCallback + terminate!
-│   │   │   └── boundary_callback_gpu.jl  # GPU: DiscreteCallback + bisección + paso de Newton (@inline)
+│   │   │   ├── callback.jl           # punto de entrada: declara boundary_callback + includes
+│   │   │   ├── move_to_crossing.jl   # GPU: bisección + paso de Newton (común a las regiones)
+│   │   │   └── Region/
+│   │   │       ├── PulsarRegion.jl   # struct + superficies + callbacks CPU y GPU
+│   │   │       └── AccretionDiskRegion.jl  # struct + superficies + on_disk + callbacks CPU y GPU
 │   │   └── Solve/
 │   │       ├── solve.jl              # punto de entrada: propagate, tolerancia 5 eps(T), opciones por defecto
 │   │       ├── solve_cpu.jl          # CPU: Vern9() por defecto, EnsembleThreads()
@@ -348,10 +345,9 @@ flowchart TD
     E --> E1[propagate_types.jl]
     E --> E2[equations.jl]
     E --> E3[Callback/callback.jl]
-    E3 --> E31["function region_condition end<br/>function stops_at_boundary end<br/>function boundary_callback end"]
-    E3 --> E32[Region/PulsarRegion.jl<br/>Region/AccretionDiskRegion.jl]
-    E3 --> E33[boundary_callback_cpu.jl]
-    E3 --> E34[boundary_callback_gpu.jl]
+    E3 --> E31["function boundary_callback end"]
+    E3 --> E32[move_to_crossing.jl]
+    E3 --> E33[Region/PulsarRegion.jl<br/>Region/AccretionDiskRegion.jl]
     E --> E4[ensemble.jl]
     E --> E5[Solve/solve.jl]
     E5 --> E51["function default_algorithm end<br/>function solve_ensemble end"]
@@ -365,12 +361,10 @@ para su propio tipo. `christoffel` tiene un método genérico (fallback) que sir
 espacio-tiempo: deriva `metric` con números duales. Así, todos los espacio-tiempos comparten las mismas
 funciones y el despacho múltiple elige la implementación correcta.
 
-Los callbacks siguen el mismo patrón: `Callback/callback.jl` declara `region_condition`,
-`stops_at_boundary` (por defecto `true`) y `boundary_callback`. Cada región (`Region/PulsarRegion.jl`,
-`Region/AccretionDiskRegion.jl`) agrega su `region_condition` y, si hace falta, su `stops_at_boundary`; cada backend
-agrega su `boundary_callback`: `boundary_callback_cpu.jl` (`ContinuousCallback`) y
-`boundary_callback_gpu.jl` (`DiscreteCallback` + bisección + un paso de Newton que deja el rayo sobre el
-borde).
+Los callbacks siguen el mismo patrón: `Callback/callback.jl` declara `boundary_callback`, y cada región
+(`Region/PulsarRegion.jl`, `Region/AccretionDiskRegion.jl`) le agrega un método para CPU
+(`VectorContinuousCallback`) y otro para GPU (`DiscreteCallback` + `move_to_crossing!`, que deja el rayo
+sobre la superficie cruzada).
 
 `Solve/solve.jl` sigue el mismo patrón: declara `default_algorithm` y `solve_ensemble`, y cada backend
 agrega su versión: `solve_cpu.jl` (`Vern9()`, `EnsembleThreads()`) y `solve_gpu.jl` (`GPUTsit5()`,
@@ -382,7 +376,7 @@ agrega su versión: `solve_cpu.jl` (`Vern9()`, `EnsembleThreads()`) y `solve_gpu
 flowchart LR
     CFG["Configuration<br/>(spacetime, equations,<br/>backend, u0, tspan)"] --> EP[Ensemble_Problem]
     ID["initial_data<br/>(matriz N × rayos)"] --> EP
-    EP --> P["IntegrationParameters<br/>(spacetime)<br/>→ p, isbits"]
+    EP --> P["IntegrationParameters<br/>(spacetime, region)<br/>→ p, isbits"]
     EP --> RHS["geodesic_equations_Vacuum<br/>parallel_transport_equations_Vacuum"]
     P --> RHS
     RHS --> CH["christoffel(spacetime, x)"]
@@ -390,6 +384,7 @@ flowchart LR
     CH --> MI["metric_inverse(spacetime, x)<br/>→ g⁻¹"]
     EP --> ENS["EnsembleProblem"]
     PR["propagate(configuration,<br/>initial_data, region)"] --> EP
+    PR --> P
     PR --> CB["boundary_callback(region, backend)"]
     ENS --> SOL["solve_ensemble<br/>CPU: Vern9 + EnsembleThreads<br/>GPU: GPUTsit5 + EnsembleGPUKernel"]
     CB --> SOL
@@ -408,7 +403,7 @@ AbstractRayTracing
 │   ├── CartesianCoordinate
 │   └── SphericalCoordinate
 ├── AbstractConfiguration
-│   ├── IntegrationParameters{S}              → viaja a la GPU como `p`
+│   ├── IntegrationParameters{S, R}           (spacetime, region) → viaja a la GPU como `p`
 │   └── Configuration{N, T, S, E, B}          → se queda en la CPU
 └── AbstractPropagate
     ├── AbstractEquationSet                   → el tipo de ecuación define la física (vacío, ...)
@@ -416,7 +411,7 @@ AbstractRayTracing
     │   └── ParallelTransportEquationsVacuum
     └── AbstractRegion                        → región donde se integra cada rayo (cortes)
         ├── PulsarRegion{T}                   (R_in, R_out)
-        └── AccretionDiskRegion{T}            (R_min, R_max, R_in, R_out)
+        └── AccretionDiskRegion{T}            (R_in, R_out, R_disk_in, R_disk_out)
 
 ChristoffelTag                                (tag de ForwardDiff, fuera de la jerarquía)
 ```

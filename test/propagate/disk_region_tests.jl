@@ -11,17 +11,17 @@ const RTD = RayTracingGR
 
 @testset "AccretionDiskRegion - constructors" begin
     @test AccretionDiskRegion(2.0, 60.0, 4.0, 15.0)                             isa AccretionDiskRegion{Float64}
-    @test AccretionDiskRegion(R_min = 2.0, R_max = 60.0, R_in = 4.0, R_out = 15.0) isa AccretionDiskRegion{Float64}
+    @test AccretionDiskRegion(R_in = 2.0, R_out = 60.0, R_disk_in = 4.0, R_disk_out = 15.0) isa AccretionDiskRegion{Float64}
     @test AccretionDiskRegion(2f0, 60f0, 4f0, 15f0)                             isa AccretionDiskRegion{Float32}
-    @test AccretionDiskRegion(2.0, 60.0, 2.0, 15.0)                             isa AccretionDiskRegion{Float64}   # R_in = R_min (as in Skylight)
+    @test AccretionDiskRegion(2.0, 60.0, 2.0, 15.0)                             isa AccretionDiskRegion{Float64}   # R_disk_in = R_in (as in Skylight)
     @test isbitstype(AccretionDiskRegion{Float64})
 
     @test_throws ArgumentError AccretionDiskRegion(2, 60.0, 4.0, 15.0)      # Int is not allowed
     @test_throws ArgumentError AccretionDiskRegion(2.0, 60f0, 4.0, 15.0)    # mixed precision
-    @test_throws ArgumentError AccretionDiskRegion(-1.0, 60.0, 4.0, 15.0)   # R_min ≥ 0
-    @test_throws ArgumentError AccretionDiskRegion(5.0, 60.0, 4.0, 15.0)    # R_in ≥ R_min
-    @test_throws ArgumentError AccretionDiskRegion(2.0, 60.0, 15.0, 4.0)    # R_out ≥ R_in
-    @test_throws ArgumentError AccretionDiskRegion(2.0, 10.0, 4.0, 15.0)    # R_max > R_out
+    @test_throws ArgumentError AccretionDiskRegion(-1.0, 60.0, 4.0, 15.0)   # R_in ≥ 0
+    @test_throws ArgumentError AccretionDiskRegion(5.0, 60.0, 4.0, 15.0)    # R_disk_in ≥ R_in
+    @test_throws ArgumentError AccretionDiskRegion(2.0, 60.0, 15.0, 4.0)    # R_disk_out ≥ R_disk_in
+    @test_throws ArgumentError AccretionDiskRegion(2.0, 10.0, 4.0, 15.0)    # R_out > R_disk_out
 end
 
 @testset "coordinate_z and the disk condition in each coordinate system" begin
@@ -32,9 +32,9 @@ end
     @test abs(coordinate_z(bl, SVector(0.0, 10.0, π / 2, 0.5))) < 1e-14       # equatorial plane
 
     disk = AccretionDiskRegion(2.0, 60.0, 4.0, 15.0)
-    # Boyer-Lindquist (t, r, θ, φ): surfaces R_min, R_max and the equatorial plane
-    @test RTD.inner_boundary(bl, disk, SVector(0.0,  1.5, 1.0, 0.0)) < 0       # inside R_min
-    @test RTD.outer_boundary(bl, disk, SVector(0.0, 70.0, 1.0, 0.0)) < 0       # beyond R_max
+    # Boyer-Lindquist (t, r, θ, φ): surfaces R_in, R_out and the equatorial plane
+    @test RTD.inner_boundary(bl, disk, SVector(0.0,  1.5, 1.0, 0.0)) < 0       # inside R_in
+    @test RTD.outer_boundary(bl, disk, SVector(0.0, 70.0, 1.0, 0.0)) < 0       # beyond R_out
     @test RTD.equatorial_plane(bl, disk, SVector(0.0, 10.0, 1.0, 0.0)) > 0     # above the plane
     @test RTD.equatorial_plane(bl, disk, SVector(0.0, 10.0, 2.0, 0.0)) < 0     # below the plane
     # Where the equatorial plane stops the ray
@@ -61,7 +61,7 @@ end
     down, up  = SVector{3,T}(0, 0, -1), SVector{3,T}(0, 0, 1)
     rays = [disk_ray(spacetime, SVector{4,T}(0, 8, 0, 10),   down),   # A: hits the disk
             disk_ray(spacetime, SVector{4,T}(0, 30, 0, 10),  down),   # B: crosses the plane outside the disk, escapes below
-            disk_ray(spacetime, SVector{4,T}(0, 0.3, 0, 10), down),   # C: falls to R_min
+            disk_ray(spacetime, SVector{4,T}(0, 0.3, 0, 10), down),   # C: falls to R_in
             disk_ray(spacetime, SVector{4,T}(0, 8, 0, 10),   up)]     # D: escapes above
     data = reduce(hcat, rays)
 
@@ -80,10 +80,10 @@ end
     for (name, final) in (("CPU", cpu), ("GPU kernel", gpu))
         r(j) = coordinate_radius(spacetime, SVector{4}(final[1:4, j]))
         z(j) = coordinate_z(spacetime, SVector{4}(final[1:4, j]))
-        @test abs(z(1)) < at && disk.R_in <= r(1) <= disk.R_out     # A: on the disk
-        @test abs(r(2) - disk.R_max) < at && z(2) < 0                # B: went through the plane (outside the disk) and escaped below
-        @test abs(r(3) - disk.R_min) < at                            # C: fell to R_min
-        @test abs(r(4) - disk.R_max) < at && z(4) > 0                # D: escaped above
+        @test abs(z(1)) < at && disk.R_disk_in <= r(1) <= disk.R_disk_out   # A: on the disk
+        @test abs(r(2) - disk.R_out) < at && z(2) < 0                # B: went through the plane (outside the disk) and escaped below
+        @test abs(r(3) - disk.R_in) < at                            # C: fell to R_in
+        @test abs(r(4) - disk.R_out) < at && z(4) > 0                # D: escaped above
     end
     @test maximum(abs.(cpu .- gpu) ./ max.(abs.(cpu), 1)) < (T == Float64 ? 1e-6 : 1e-2)   # same final states
 end

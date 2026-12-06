@@ -25,7 +25,7 @@ const RT = RayTracingGR
 # ---------------- scenario: pulsar in Kerr-Schild coordinates, Float64 ----------------
 const spacetime = Kerr.KerrSchildCoordinates(1.0, 0.9)
 const region    = PulsarRegion(5.0, 50.0)
-const p         = RT.IntegrationParameters(spacetime)
+const p         = RT.IntegrationParameters(spacetime, region)
 const tol       = RT.default_tolerance(Float64)
 const callback  = boundary_callback(region, CPU())
 const NSTATES   = 7                        # states measured along the trajectory

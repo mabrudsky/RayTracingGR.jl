@@ -168,18 +168,18 @@ ok || fail!("the GPU and the CPU do not give the same result")
 
 # ---------------- [4] accretion disk ----------------
 # Same rays, now with an accretion disk: the ray stops on the equatorial plane only inside the disk
-# (6 ≤ r ≤ 15), at R_min = 2.05 (falls) or at R_max = 50 (escapes). Crossing the plane outside the
+# (6 ≤ r ≤ 15), at R_in = 2.05 (falls) or at R_out = 50 (escapes). Crossing the plane outside the
 # disk must NOT stop it. The GPU callback is the same (sign change + bisection + Newton step).
-const disk   = AccretionDiskRegion(R_min = 2.05f0, R_max = 50f0, R_in = 6f0, R_out = 15f0)
-const disk64 = AccretionDiskRegion(R_min = 2.05, R_max = 50.0, R_in = 6.0, R_out = 15.0)
+const disk   = AccretionDiskRegion(R_in = 2.05f0, R_out = 50f0, R_disk_in = 6f0, R_disk_out = 15f0)
+const disk64 = AccretionDiskRegion(R_in = 2.05, R_out = 50.0, R_disk_in = 6.0, R_disk_out = 15.0)
 where_it_ends(st, region, u) = begin
     r = radius(st, u); z = coordinate_z(st, SVector(u[1], u[2], u[3], u[4]))
-    abs(r - region.R_min) < 1e-3 * region.R_max ? :fell :
-    abs(r - region.R_max) < 1e-3 * region.R_max ? :escaped :
-    (abs(z) < 1e-3 * region.R_max && region.R_in <= r <= region.R_out) ? :disk : :other
+    abs(r - region.R_in) < 1e-3 * region.R_out ? :fell :
+    abs(r - region.R_out) < 1e-3 * region.R_out ? :escaped :
+    (abs(z) < 1e-3 * region.R_out && region.R_disk_in <= r <= region.R_disk_out) ? :disk : :other
 end
 println("\n", LINE)
-println("[4] Accretion disk (AccretionDiskRegion): stops on the disk, at R_min or at R_max")
+println("[4] Accretion disk (AccretionDiskRegion): stops on the disk, at R_in or at R_out")
 println("    Expected: no memory inside the kernel, 0 rays ending elsewhere, same ending as the CPU (Float64).")
 println(LINE)
 let data = pulsar_rays(32)

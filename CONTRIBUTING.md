@@ -42,8 +42,8 @@ julia --project=. -e "using Pkg; Pkg.test()"
 | `test/metric/christoffel_tests_BoyerLindquistCoordinates.jl` | ∇g = 0 en Boyer-Lindquist (Float64 y Float32), con tolerancia relativa al tamaño de la métrica. |
 | `test/metric/boyer_lindquist_tests.jl` | Constructores, isbits y cero alocaciones; $g\,g^{-1} = I$; $\det g = -\Sigma^2\sin^2\theta$; igual a Kerr-Schild transformada; mismo `coordinate_radius` en los dos sistemas; límite $a = 0$ (Schwarzschild). |
 | `test/propagate/ensemble_tests.jl` | Los chequeos de `Ensemble_Problem` (largo de `u0`, precisión, filas y tipo de `initial_data`, `initial_data` en la CPU) y que las ecuaciones no aloquen memoria. |
-| `test/propagate/callback_tests.jl` | `PulsarRegion` (constructores, isbits, condición en Kerr-Schild y Boyer-Lindquist) y el corte con `boundary_callback(region, backend)`: con `CPU()` devuelve un `ContinuousCallback` y con un backend de GPU un `DiscreteCallback` (isbits). Rayos integrados con `Tsit5` + la versión de CPU y con `GPUTsit5` en `EnsembleGPUKernel(CPU())` + la versión de GPU (el código del kernel de GPU, ejecutado en la CPU); todos terminan en $R_\text{in}$ o $R_\text{out}$ y los dos dan el mismo estado final; el kernel de GPU deja cada rayo a $\leq 3$ ulp del borde (paso de Newton). |
-| `test/propagate/disk_region_tests.jl` | `AccretionDiskRegion`: constructores y errores; `coordinate_z` en Kerr-Schild y Boyer-Lindquist; signos de la condición y qué cruces detienen el rayo (`stops_at_boundary`); callback de GPU isbits. Cuatro rayos de resultado conocido (pega en el disco, cruza el plano afuera del disco y escapa por debajo, cae a $R_{\min}$, escapa por arriba) en CPU y en el kernel de GPU ejecutado en la CPU, Float64 y Float32. |
+| `test/propagate/callback_tests.jl` | `PulsarRegion` (constructores, isbits, superficies `inner_boundary` y `outer_boundary` en Kerr-Schild y Boyer-Lindquist) y el corte con `boundary_callback(region, backend)`: con `CPU()` devuelve un `VectorContinuousCallback` y con un backend de GPU un `DiscreteCallback` (isbits). Rayos integrados con `Tsit5` + la versión de CPU y con `GPUTsit5` en `EnsembleGPUKernel(CPU())` + la versión de GPU (el código del kernel de GPU, ejecutado en la CPU); todos terminan en $R_\text{in}$ o $R_\text{out}$ y los dos dan el mismo estado final; el kernel de GPU deja cada rayo a $\leq 3$ ulp del borde (paso de Newton). |
+| `test/propagate/disk_region_tests.jl` | `AccretionDiskRegion`: constructores y errores; `coordinate_z` en Kerr-Schild y Boyer-Lindquist; signos de las superficies (`inner_boundary`, `outer_boundary`, `equatorial_plane`) y dónde el plano detiene el rayo (`on_disk`); callback de CPU `VectorContinuousCallback` y de GPU isbits. Cuatro rayos de resultado conocido (pega en el disco, cruza el plano afuera del disco y escapa por debajo, cae a $R_{\text{in}}$, escapa por arriba) en CPU y en el kernel de GPU ejecutado en la CPU, Float64 y Float32. |
 | `test/propagate/solve_tests.jl` | `propagate`: valores por defecto (`Vern9` en CPU, `GPUTsit5` en GPU, tolerancia $5\,\varepsilon_T$); CPU Float64 con `Vern9` (borde $< 10^{-10}$, condición nula $< 10^{-12}$); Float32 con `Tsit5`; cambio de algoritmo y opciones; errores por algoritmo incompatible con el backend u opciones internas. |
 | `test/propagate/constants_of_motion_tests.jl` | Cadena completa (métrica → Christoffel → ecuaciones → solver → callback): $g_{\mu\nu}k^\mu k^\nu = 0$, $E = -k_t$, $L_z = x\,k_y - y\,k_x$ y la constante de Carter $Q$ se conservan entre el principio y el final de cada rayo ($a = 0.1$ y $0.9$; Float64 con `Vern9` y Float32 con `Tsit5`). |
 
@@ -64,8 +64,8 @@ julia -t auto --project=test/gpu test/gpu/callback_gpu.jl
 
 `callback_gpu.jl` prueba `boundary_callback(region, CUDABackend())` con `GPUTsit5` y
 `EnsembleGPUKernel(CUDABackend())` en Float32. Con un backend de GPU, `boundary_callback` devuelve un
-`DiscreteCallback` + bisección sobre la interpolación del integrador, todo `@inline`
-(`ContinuousCallback` hace que el integrador escape a la memoria dinámica de la GPU: issue #219 de DiffEqGPU).
+`DiscreteCallback` + `move_to_crossing!` (bisección sobre la interpolación del integrador y un paso de
+Newton), todo `@inline` (`ContinuousCallback` hace que el integrador escape a la memoria dinámica de la GPU: issue #219 de DiffEqGPU).
 El script muestra:
 
 1. si el kernel aloca memoria dentro de la GPU (`gpu_malloc`, causa del error "Out of dynamic GPU memory");
@@ -73,7 +73,7 @@ El script muestra:
    pegan en la estrella, cuántos escapan, distancia máxima al borde y tiempo;
 3. comparación con la CPU (`Tsit5` + `EnsembleThreads`) en los primeros `NCPU` rayos.
 
-Con `TRY_CONTINUOUS=true` prueba además `ContinuousCallback` en la GPU (al final, porque falla por el
+Con `TRY_CONTINUOUS=true` prueba además el callback de CPU (`VectorContinuousCallback`) en la GPU (al final, porque falla por el
 #219). Sin una GPU NVIDIA disponible, ejecuta el kernel en la CPU.
 Ejemplo con otros tamaños: `NRAYS=100000,5000000 julia -t auto --project=test/gpu test/gpu/callback_gpu.jl`.
 
