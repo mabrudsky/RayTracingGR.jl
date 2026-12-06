@@ -19,8 +19,8 @@ Las tareas pendientes, el historial de cambios y la revisión de código están 
    `numtype(::MiEspacioTiempo{T}) where {T} = T` y `coordinate_radius(st, x)`, con el radio propio
    de ese sistema de coordenadas (por ejemplo, en Boyer-Lindquist es `x[2]`; en Kerr-Schild, el radio
    de Kerr $r$). `coordinate_radius` se usa para los cortes de la integración. `metric` tiene que aceptar un `T` genérico, porque
-   recibe números `Dual`. `christoffel` no hace falta: el método genérico lo calcula derivando `metric`
-   (solo se escribe uno propio si hay una fórmula analítica más rápida). `Ensemble_Problem` usa `numtype` para comprobar que la precisión coincida
+   recibe números `Dual`. `christoffel` no se escribe: el método genérico lo calcula siempre derivando `metric`
+   con diferenciación automática. `Ensemble_Problem` usa `numtype` para comprobar que la precisión coincida
    con la de `u0`.
 3. Incluirlo en `src/spacetime/spacetime.jl` y exportar el **submódulo** desde `src/RayTracingGR.jl`
    (`export <Familia>`). El submódulo no exporta nada: los tipos se usan siempre con el nombre de la
