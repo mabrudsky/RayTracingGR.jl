@@ -439,7 +439,7 @@ lo elige el usuario (por ejemplo $r_+ + 0.05$, como en Skylight).
 
 - [ ] (2026-11-19, para: sin fecha) **Probar en GPUs de AMD e Intel** (pedido del usuario: no olvidar las otras GPUs). `test/gpu/backend_amdgpu.jl` (AMDGPU.jl, `ROCBackend`) y `test/gpu/backend_oneapi.jl` (oneAPI.jl, `oneAPIBackend`) están escritos sin probar: correr `GPU=amdgpu` / `GPU=oneapi julia -t auto test/gpu/propagate_gpu.jl` cuando haya una de esas GPUs y ajustar lo que falle. Algunas GPUs de Intel no tienen Float64: el chequeo de `propagate` ya lo cubre. `test/gpu/callback_gpu.jl` sigue siendo solo para CUDA (generalizarlo igual si hace falta).
 
-- [ ] (2026-12-06, para: sin fecha) **Actualizar el README de `Comparacion_Skylight_RayTracingGR/`** (proyecto local) con las mediciones del 2026-12-06 (callbacks nuevos: RayTracingGR 1.12 veces más rápido que Skylight, $0.77\ \text{GiB}$; N2 $5.6$ contra $4.8\ \mu\text{s}$) y con los nombres nuevos de `AccretionDiskRegion`. Los CSV de `datos/` ya tienen las corridas nuevas.
+- [x] (2026-12-06, para: sin fecha; hecho 2026-12-06, mediciones repetidas con Chrome cerrado: Skylight 2.31 s, RayTracingGR 2.17 s, 1.07 veces más rápido) **Actualizar el README de `Comparacion_Skylight_RayTracingGR/`** (proyecto local) con las mediciones del 2026-12-06 (callbacks nuevos: RayTracingGR 1.12 veces más rápido que Skylight, $0.77\ \text{GiB}$; N2 $5.6$ contra $4.8\ \mu\text{s}$) y con los nombres nuevos de `AccretionDiskRegion`. Los CSV de `datos/` ya tienen las corridas nuevas.
 
 ### Propuestas en evaluación (no confirmadas)
 - `Configuration`: `tspan::Tuple{T,T}` no convierte tipos; `(0.0, 100)` da un `MethodError`. Hay que
