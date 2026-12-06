@@ -10,7 +10,7 @@
 #      step size h_n used by the simulation.                                           #
 #   2. For several states along it (from the emission to the boundary), an integrator  #
 #      is created at u_n with h_n and the same options as propagate on the CPU:        #
-#      Vern9, tolerance 5 eps(Float64), boundary callback.                             #
+#      Vern9, tolerance 5 eps(Float64) (default) or 1e-13 (Skylight), boundary callback.#
 #   3. @benchmark repeats only step!(integrator), u_n -> u_{n+1}, many times from the   #
 #      same u_n (creating the integrator again before each repetition is not timed).   #
 # The step includes everything the simulation does between two states: the 16         #
@@ -26,7 +26,7 @@ const RT = RayTracingGR
 const spacetime = Kerr.KerrSchildCoordinates(1.0, 0.9)
 const region    = PulsarRegion(5.0, 50.0)
 const p         = RT.IntegrationParameters(spacetime, region)
-const tol       = RT.default_tolerance(Float64)
+const TOLS      = [("5ε", RT.default_tolerance(Float64)), ("1e-13", 1e-13)]   # (label, tolerance)
 const callback  = boundary_callback(region, CPU())
 const NSTATES   = 7                        # states measured along the trajectory
 
@@ -41,10 +41,10 @@ function initial_state(N)
     return N == 8 ? u : vcat(u, SVector(0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
 end
 
-new_integrator(prob, h) = SciMLBase.init(prob, Vern9(); callback = callback, abstol = tol, reltol = tol, dt = h,
+new_integrator(prob, h, tol) = SciMLBase.init(prob, Vern9(); callback = callback, abstol = tol, reltol = tol, dt = h,
                                          save_everystep = false, save_start = false)
 
-function measure(name, rhs, N)
+function measure(name, rhs, N, label, tol)
     # 1. real trajectory: every state u_n and step size h_n of the simulation
     prob    = SciMLBase.ODEProblem{false}(rhs, initial_state(N), (0.0, 500.0), p)
     traj    = SciMLBase.solve(prob, Vern9(); callback = callback, abstol = tol, reltol = tol)
@@ -53,22 +53,23 @@ function measure(name, rhs, N)
     states = map(round.(Int, range(2, n_steps - 2, length = NSTATES))) do n
         u_n, h_n = traj.u[n], traj.t[n+1] - traj.t[n]
         prob_n   = SciMLBase.remake(prob; u0 = u_n, tspan = (traj.t[n], 500.0))
-        t        = median(@benchmark SciMLBase.step!(integ) setup = (integ = new_integrator($prob_n, $h_n)) evals = 1).time / 1000
+        t        = median(@benchmark SciMLBase.step!(integ) setup = (integ = new_integrator($prob_n, $h_n, $tol)) evals = 1).time / 1000
         r        = coordinate_radius(spacetime, SVector(u_n[1], u_n[2], u_n[3], u_n[4]))
         (n = n, r = r, h = h_n, t = t)
     end
-    return (name = name, n_steps = n_steps, states = states, t_step = median([s.t for s in states]))
+    return (name = name, label = label, n_steps = n_steps, states = states, t_step = median([s.t for s in states]))
 end
 
 println("CPU    : ", Sys.cpu_info()[1].model)
-println("Julia  : ", VERSION, ", Float64, Vern9, tolerance 5 eps = ", tol)
+println("Julia  : ", VERSION, ", Float64, Vern9, tolerances ", join(first.(TOLS), " and "))
 println("Case   : Kerr-Schild a = 0.9, pulsar 5 < r < 50, one ray, ", NSTATES, " states along it")
 
-results = [measure("geodésica", RT.geodesic_equations_Vacuum, 8),
-           measure("transporte paralelo", RT.parallel_transport_equations_Vacuum, 16)]
+equations = (("geodésica", RT.geodesic_equations_Vacuum, 8),
+             ("transporte paralelo", RT.parallel_transport_equations_Vacuum, 16))
+results   = [measure(name, rhs, N, label, tol) for (name, rhs, N) in equations for (label, tol) in TOLS]
 
 for res in results
-    println("\n--- ", res.name, " (trajectory of ", res.n_steps, " steps) ---")
+    println("\n--- ", res.name, ", tolerance ", res.label, " (trajectory of ", res.n_steps, " steps) ---")
     @printf("    %6s %8s %8s %16s\n", "step n", "r", "h_n", "u_n -> u_{n+1}")
     for s in res.states
         @printf("    %6d %8.1f %8.3f %13.2f µs\n", s.n, s.r, s.h, s.t)
@@ -78,13 +79,15 @@ for res in results
 end
 
 # ---------------- figure ----------------
-names = [res.name for res in results]
-fig   = Figure(size = (900, 400))
-ax    = Axis(fig[1, 1]; xlabel = "tiempo de un paso [µs]", yticks = (1:2, names), yreversed = true,
+nres  = length(results)
+names = [res.name * ", tol " * res.label for res in results]
+fig   = Figure(size = (900, 500))
+ax    = Axis(fig[1, 1]; xlabel = "tiempo de un paso [µs]", yticks = (1:nres, names), yreversed = true,
              title = "Costo de un paso de integración uₙ → uₙ₊₁ en CPU (Float64)",
-             subtitle = "Vern9, tolerancia 5ε, incluye control del error y chequeo del borde\n" *
+             subtitle = "Vern9, tolerancias 5ε y 1e-13, incluye control del error y chequeo del borde\n" *
                         "Púlsar en Kerr-Schild (a = 0.9), $(Sys.cpu_info()[1].model)")
-barplot!(ax, 1:2, [res.t_step for res in results]; direction = :x, color = [:steelblue, :darkorange])
+colors = [res.name == "geodésica" ? :steelblue : :darkorange for res in results]
+barplot!(ax, 1:nres, [res.t_step for res in results]; direction = :x, color = colors)
 for (i, res) in enumerate(results)
     # one point per measured state: the cost does not depend on where the ray is
     points = [s.t for s in res.states]

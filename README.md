@@ -210,20 +210,25 @@ Todo el código que corre dentro de un kernel de GPU sigue estas reglas:
 
 ¿Cuánto cuesta, dado un estado $u_n$ de un rayo, obtener el siguiente $u_{n+1}$? Es un paso de integración
 completo, igual al que hace la simulación entre dos estados: las 16 evaluaciones del lado derecho $f(u)$
-de `Vern9`, la combinación de las etapas, el control del error (tolerancia $5\,\varepsilon_{\text{Float64}}$)
-y el chequeo del borde del callback.
+de `Vern9`, la combinación de las etapas, el control del error y el chequeo del borde del callback. Se mide
+con dos tolerancias: $5\,\varepsilon_{\text{Float64}} \approx 1.1\times10^{-15}$ (la de RayTracingGR por
+defecto) y $10^{-13}$ (la de Skylight).
 
 ![Costo de un paso de integración en CPU](benchmark/integration_step.png)
 
-| CPU, Float64 | Un paso $u_n \to u_{n+1}$ | Una trayectoria completa (emisión → borde) |
-|---|---|---|
-| Geodésica | $\approx 4.7\ \mu\text{s}$ | $\approx 73$ pasos $\to \approx 0.34\ \text{ms}$ |
-| Transporte paralelo | $\approx 6.2\ \mu\text{s}$ | $\approx 68$ pasos $\to \approx 0.42\ \text{ms}$ |
+| CPU, Float64 | Tolerancia | Un paso $u_n \to u_{n+1}$ | Una trayectoria completa (emisión → borde) |
+|---|---|---|---|
+| Geodésica | $5\,\varepsilon$ | $\approx 4.7\ \mu\text{s}$ | $\approx 73$ pasos $\to \approx 0.34\ \text{ms}$ |
+| Geodésica | $10^{-13}$ | $\approx 4.8\ \mu\text{s}$ | $\approx 36$ pasos $\to \approx 0.17\ \text{ms}$ |
+| Transporte paralelo | $5\,\varepsilon$ | $\approx 6.2\ \mu\text{s}$ | $\approx 68$ pasos $\to \approx 0.42\ \text{ms}$ |
+| Transporte paralelo | $10^{-13}$ | $\approx 6.2\ \mu\text{s}$ | $\approx 34$ pasos $\to \approx 0.21\ \text{ms}$ |
+
+El costo de un paso no depende de la tolerancia; con $10^{-13}$ la trayectoria necesita la mitad de pasos.
 
 Cómo se mide (`benchmark/integration_step.jl`, BenchmarkTools):
 
-1. Se integra un rayo del púlsar en Kerr-Schild ($a = 0.9$, $5 < r < 50$) y se guarda cada estado $u_n$
-   con el tamaño de paso $h_n$ que usó la simulación.
+1. Para cada tolerancia, se integra un rayo del púlsar en Kerr-Schild ($a = 0.9$, $5 < r < 50$) y se
+   guarda cada estado $u_n$ con el tamaño de paso $h_n$ que usó la simulación.
 2. Para 7 estados a lo largo del rayo, desde la emisión hasta el borde, `@benchmark` repite muchas veces
    el mismo paso $u_n \to u_{n+1}$. Rearmar el integrador antes de cada repetición no se cuenta.
 3. La barra es la mediana; los puntos son los 7 estados. El costo no depende de dónde está el rayo ni del
@@ -231,8 +236,8 @@ Cómo se mide (`benchmark/integration_step.jl`, BenchmarkTools):
 
 Notas:
 
-- Entre corridas el resultado varía poco (en tres corridas: geodésica $4.7$ a $4.8\ \mu\text{s}$, transporte
-  paralelo $6.2$ a $6.3\ \mu\text{s}$).
+- Entre corridas el resultado varía poco (en tres corridas con $5\,\varepsilon$: geodésica $4.7$ a
+  $4.8\ \mu\text{s}$, transporte paralelo $6.2$ a $6.3\ \mu\text{s}$).
 - Una trayectoria tarda (pasos) $\times$ (costo de un paso), más un costo fijo de $\approx 20\ \mu\text{s}$
   por cada llamada a `propagate` (armar el problema y devolver el resultado), que se reparte entre todos
   los rayos de la llamada.
@@ -249,80 +254,171 @@ julia --project=benchmark benchmark/integration_step.jl
 
 ## Carpetas y archivos
 
+<details>
+<summary><b>RayTracingGR.jl/</b></summary>
+
 ```text
 RayTracingGR.jl/
 ├── Project.toml                      # dependencias y compatibilidad
 ├── README.md                         # para usuarios
-├── CONTRIBUTING.md                   # guía para colaboradores
-├── src/
-│   ├── RayTracingGR.jl               # módulo principal: imports, includes y exports
-│   ├── RayTracing_types.jl           # tipos abstractos raíz de toda la librería
-│   │
-│   ├── configuration/
-│   │   ├── configuration.jl          # punto de entrada (includes)
-│   │   └── config_types.jl           # IntegrationParameters, Configuration
-│   │
-│   ├── spacetime/
-│   │   ├── spacetime.jl              # punto de entrada; declara metric / metric_inverse / numtype / coordinate_radius
-│   │   ├── spacetime_types.jl        # AbstractKerrSpacetime, tipos de coordenadas
-│   │   ├── christoffel.jl            # christoffel genérico (fallback) vía ForwardDiff
-│   │   └── Kerr/
-│   │       ├── Kerr.jl               # submódulo `Kerr`
-│   │       ├── KerrSchildCoordinates.jl  # struct + metric, metric_inverse, numtype, coordinate_radius, coordinate_z
-│   │       └── BoyerLindquistCoordinates.jl  # struct + metric, metric_inverse, numtype
-│   │
-│   ├── propagate/
-│   │   ├── propagate.jl              # punto de entrada (includes)
-│   │   ├── propagate_types.jl        # subtipos abstractos de propagación (AbstractRegion)
-│   │   ├── equations.jl              # RHS: geodésica y transporte paralelo
-│   │   ├── ensemble.jl               # tipos de ecuaciones, rhs + Ensemble_Problem
-│   │   ├── Callback/
-│   │   │   ├── callback.jl           # punto de entrada: declara boundary_callback + includes
-│   │   │   ├── move_to_crossing.jl   # GPU: bisección + paso de Newton (común a las regiones)
-│   │   │   └── Region/
-│   │   │       ├── PulsarRegion.jl   # struct + superficies + callbacks CPU y GPU
-│   │   │       └── AccretionDiskRegion.jl  # struct + superficies + on_disk + callbacks CPU y GPU
-│   │   └── Solve/
-│   │       ├── solve.jl              # punto de entrada: propagate, tolerancia 5 eps(T), opciones por defecto
-│   │       ├── solve_cpu.jl          # CPU: Vern9() por defecto, EnsembleThreads()
-│   │       └── solve_gpu.jl          # GPU: GPUTsit5() por defecto, EnsembleGPUKernel(backend)
-│
-├── test/
-│   ├── runtests.jl
-│   ├── metric/
-│   │   ├── christoffel_tests_KerrSchildCoordinates.jl  # ∇g = 0 (Float64 y Float32)
-│   │   ├── kerr_schild_tests.jl      # constructores, isbits, cero alocaciones
-│   │   ├── christoffel_tests_BoyerLindquistCoordinates.jl  # ∇g = 0 (Float64 y Float32)
-│   │   └── boyer_lindquist_tests.jl  # constructores, isbits, alocaciones, g·g⁻¹ = I, det g,
-│   │                                 # igual a Kerr-Schild transformada, límite a = 0
-│   ├── propagate/
-│   │   ├── ensemble_tests.jl         # chequeos de Ensemble_Problem, ecuaciones sin alocar
-│   │   ├── callback_tests.jl         # corte del púlsar en CPU y en el kernel de GPU
-│   │   ├── disk_region_tests.jl      # disco: pega, cruza el plano afuera, cae, escapa (CPU y kernel de GPU)
-│   │   ├── solve_tests.jl            # propagate: valores por defecto, Float64 (Vern9), Float32, errores
-│   │   └── constants_of_motion_tests.jl  # 𝒩, E, L_z y Carter Q se conservan a lo largo de los rayos
-│   └── gpu/                          # prueba en GPU real (se corre a mano, no en el CI)
-│       ├── Project.toml              # entorno NVIDIA (CUDA, DiffEqGPU, ...)
-│       ├── amdgpu/ oneapi/ metal/    # entornos AMD (AMDGPU.jl), Intel (oneAPI.jl), Apple (Metal.jl)
-│       ├── backend_cuda.jl           # lo que depende de cada GPU: backend, nombre, memoria,
-│       ├── backend_amdgpu.jl         #   chequeo de memoria dentro del kernel
-│       ├── backend_oneapi.jl         #   (AMD, Intel y Apple: escritos, sin probar en GPU real)
-│       ├── backend_metal.jl
-│       ├── callback_gpu.jl           # boundary_callback en GPU (solo CUDA): escala, memoria, comparación con CPU
-│       └── propagate_gpu.jl          # propagate en GPU (GPU=cuda|amdgpu|oneapi|metal): memoria, corte en ulp, CPU Float64, disco
-│
-├── benchmark/
-│   ├── Project.toml                  # entorno propio (BenchmarkTools)
-│   ├── benchmarks.jl                 # tiempos con @btime (se corre a mano)
-│   ├── integration_step.jl           # costo de un paso u_n → u_{n+1} en CPU (@benchmark) + gráfico
-│   └── integration_step.png          # gráfico de la sección "Rendimiento"
-│
-├── docs/                             # Documenter.jl
-└── dev/
-    ├── TAREAS.md                     # lista de tareas (fuente de verdad)
-    ├── REVISION_2026-11-12.md        # revisión de código con soluciones propuestas
-    └── PROPAGATE_2026-11-19.md       # mediciones: tolerancias, algoritmos y corte en el borde
+└── CONTRIBUTING.md                   # guía para colaboradores
 ```
+
+<blockquote>
+
+<details>
+<summary><b>src/</b>: código de la librería</summary>
+
+```text
+src/
+├── RayTracingGR.jl               # módulo principal: imports, includes y exports
+└── RayTracing_types.jl           # tipos abstractos raíz de toda la librería
+```
+
+<blockquote>
+
+<details>
+<summary><b>configuration/</b>: configuración y parámetros del integrador</summary>
+
+```text
+configuration/
+├── configuration.jl          # punto de entrada (includes)
+└── config_types.jl           # IntegrationParameters, Configuration
+```
+
+</details>
+
+<details>
+<summary><b>spacetime/</b>: métricas y Christoffel</summary>
+
+```text
+spacetime/
+├── spacetime.jl              # punto de entrada; declara metric / metric_inverse / numtype / coordinate_radius
+├── spacetime_types.jl        # AbstractKerrSpacetime, tipos de coordenadas
+├── christoffel.jl            # christoffel genérico (fallback) vía ForwardDiff
+└── Kerr/
+    ├── Kerr.jl               # submódulo `Kerr`
+    ├── KerrSchildCoordinates.jl  # struct + metric, metric_inverse, numtype, coordinate_radius, coordinate_z
+    └── BoyerLindquistCoordinates.jl  # struct + metric, metric_inverse, numtype
+```
+
+</details>
+
+<details>
+<summary><b>propagate/</b>: ecuaciones, callbacks y propagate</summary>
+
+```text
+propagate/
+├── propagate.jl              # punto de entrada (includes)
+├── propagate_types.jl        # subtipos abstractos de propagación (AbstractRegion)
+├── equations.jl              # RHS: geodésica y transporte paralelo
+├── ensemble.jl               # tipos de ecuaciones, rhs + Ensemble_Problem
+├── Callback/
+│   ├── callback.jl           # punto de entrada: declara boundary_callback + includes
+│   ├── move_to_crossing.jl   # GPU: bisección + paso de Newton (común a las regiones)
+│   └── Region/
+│       ├── PulsarRegion.jl   # struct + superficies + callbacks CPU y GPU
+│       └── AccretionDiskRegion.jl  # struct + superficies + on_disk + callbacks CPU y GPU
+└── Solve/
+    ├── solve.jl              # punto de entrada: propagate, tolerancia 5 eps(T), opciones por defecto
+    ├── solve_cpu.jl          # CPU: Vern9() por defecto, EnsembleThreads()
+    └── solve_gpu.jl          # GPU: GPUTsit5() por defecto, EnsembleGPUKernel(backend)
+```
+
+</details>
+
+</blockquote>
+
+</details>
+
+<details>
+<summary><b>test/</b>: tests</summary>
+
+```text
+test/
+└── runtests.jl
+```
+
+<blockquote>
+
+<details>
+<summary><b>metric/</b>: métricas y Christoffel</summary>
+
+```text
+metric/
+├── christoffel_tests_KerrSchildCoordinates.jl  # ∇g = 0 (Float64 y Float32)
+├── kerr_schild_tests.jl      # constructores, isbits, cero alocaciones
+├── christoffel_tests_BoyerLindquistCoordinates.jl  # ∇g = 0 (Float64 y Float32)
+└── boyer_lindquist_tests.jl  # constructores, isbits, alocaciones, g·g⁻¹ = I, det g,
+                              # igual a Kerr-Schild transformada, límite a = 0
+```
+
+</details>
+
+<details>
+<summary><b>propagate/</b>: ecuaciones, callbacks y propagate</summary>
+
+```text
+propagate/
+├── ensemble_tests.jl         # chequeos de Ensemble_Problem, ecuaciones sin alocar
+├── callback_tests.jl         # corte del púlsar en CPU y en el kernel de GPU
+├── disk_region_tests.jl      # disco: pega, cruza el plano afuera, cae, escapa (CPU y kernel de GPU)
+├── solve_tests.jl            # propagate: valores por defecto, Float64 (Vern9), Float32, errores
+└── constants_of_motion_tests.jl  # 𝒩, E, L_z y Carter Q se conservan a lo largo de los rayos
+```
+
+</details>
+
+<details>
+<summary><b>gpu/</b>: prueba en GPU real (se corre a mano, no en el CI)</summary>
+
+```text
+gpu/
+├── Project.toml              # entorno NVIDIA (CUDA, DiffEqGPU, ...)
+├── amdgpu/ oneapi/ metal/    # entornos AMD (AMDGPU.jl), Intel (oneAPI.jl), Apple (Metal.jl)
+├── backend_cuda.jl           # lo que depende de cada GPU: backend, nombre, memoria,
+├── backend_amdgpu.jl         #   chequeo de memoria dentro del kernel
+├── backend_oneapi.jl         #   (AMD, Intel y Apple: escritos, sin probar en GPU real)
+├── backend_metal.jl
+├── callback_gpu.jl           # boundary_callback en GPU (solo CUDA): escala, memoria, comparación con CPU
+└── propagate_gpu.jl          # propagate en GPU (GPU=cuda|amdgpu|oneapi|metal): memoria, corte en ulp, CPU Float64, disco
+```
+
+</details>
+
+</blockquote>
+
+</details>
+
+<details>
+<summary><b>benchmark/</b>: mediciones de rendimiento</summary>
+
+```text
+benchmark/
+├── Project.toml                  # entorno propio (BenchmarkTools)
+├── benchmarks.jl                 # tiempos con @btime (se corre a mano)
+├── integration_step.jl           # costo de un paso u_n → u_{n+1} en CPU (@benchmark) + gráfico
+└── integration_step.png          # gráfico de la sección "Rendimiento"
+```
+
+</details>
+
+<details>
+<summary><b>docs/</b> y <b>dev/</b>: documentación y notas de desarrollo</summary>
+
+```text
+docs/                             # Documenter.jl
+dev/
+├── TAREAS.md                     # lista de tareas (fuente de verdad)
+├── REVISION_2026-11-12.md        # revisión de código con soluciones propuestas
+└── PROPAGATE_2026-11-19.md       # mediciones: tolerancias, algoritmos y corte en el borde
+```
+
+</details>
+
+</blockquote>
+
+</details>
 
 ## Cómo se cargan los archivos
 
