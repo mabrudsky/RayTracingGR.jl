@@ -68,13 +68,13 @@ normalize3(v) = SVector{3,T}(v ./ sqrt(sum(abs2, v)))
 function ensemble_problem(data)
     cfg = RT.Configuration(spacetime = spacetime, equations = RT.GeodesicEquationsVacuum(), backend = BACKEND,
                            u0 = SVector{8,T}(data[:, 1]), tspan = tspan)
-    return RT.Ensemble_Problem(cfg, data)
+    return RT.Ensemble_Problem(cfg, data, region)
 end
 
 # ---------------- callbacks ----------------
 const cb_gpu        = boundary_callback(region, CALLBACK_BACKEND)        # the one of the library for the GPU
 const cb_cpu        = boundary_callback(region, KernelAbstractions.CPU()) # the one of the library for the CPU
-const cb_continuous = cb_cpu                                              # ContinuousCallback, only to show issue #219
+const cb_continuous = cb_cpu                                              # VectorContinuousCallback, only to show issue #219
 
 solve_gpu(ep, n, cb) = solve(ep, GPUTsit5(), EnsembleGPUKernel(BACKEND); trajectories = n, callback = cb,
                              merge_callbacks = true, adaptive = true, save_everystep = false, save_start = false, tol...)

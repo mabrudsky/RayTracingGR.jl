@@ -1,9 +1,9 @@
 module RayTracingGR
-    import ForwardDiff: Dual, Partials, partials, derivative
+    import ForwardDiff: Dual, Partials, partials, derivative, value
     using StaticArrays
-    import KernelAbstractions as KA
-    import KernelAbstractions: CPU
-    import SciMLBase
+    import KernelAbstractions: Backend, CPU, GPU, get_backend, supports_float64
+    import SciMLBase: ODEProblem, EnsembleProblem, remake, solve, EnsembleThreads, AbstractODEAlgorithm,
+                      VectorContinuousCallback, DiscreteCallback, terminate!, change_t_via_interpolation!
     import OrdinaryDiffEqVerner: Vern9
     import DiffEqGPU: GPUTsit5, EnsembleGPUKernel, GPUODEAlgorithm
 

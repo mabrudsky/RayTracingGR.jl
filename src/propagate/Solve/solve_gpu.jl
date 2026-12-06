@@ -10,13 +10,15 @@
 # says so with supports_float64(backend), and propagate stops with a clear #
 # error instead of failing while compiling the kernel.                     #
 # ======================================================================= #
-default_algorithm(::KA.GPU) = GPUTsit5()
+default_algorithm(::GPU) = GPUTsit5()
 
-function solve_ensemble(ep, alg::GPUODEAlgorithm, backend::KA.GPU, n, callback; options...)
-    T = eltype(ep.prob.u0)
-    T === Float64 && !KA.supports_float64(backend) &&
+function solve_ensemble(ep, alg::GPUODEAlgorithm, backend::GPU, n, callback; options...)
+    prob = ep.prob
+    u0   = prob.u0
+    T    = eltype(u0)
+    T === Float64 && !supports_float64(backend) &&
         throw(ArgumentError("the GPU backend $(nameof(typeof(backend))) does not support Float64; use Float32 " *
                             "(spacetime, region, u0, tspan and initial_data in Float32)"))
-    return SciMLBase.solve(ep, alg, EnsembleGPUKernel(backend); trajectories = n, callback = callback,
+    return solve(ep, alg, EnsembleGPUKernel(backend); trajectories = n, callback = callback,
                            batch_size = 50_000, merge_callbacks = true, options...)
 end

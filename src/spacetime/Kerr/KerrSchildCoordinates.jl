@@ -117,7 +117,8 @@ end
 # ======================================================================= #
 @inline function coordinate_radius(spacetime::KerrSchildCoordinates, point::SVector{4,T}) where T
     t, x, y, z = point
-    A2   = spacetime.a^2
+    a    = spacetime.a
+    A2   = a^2
     rho2 = x^2 + y^2 + z^2
     r2   = T(0.5) * (rho2 - A2) + sqrt(T(0.25) * (rho2 - A2)^2 + A2 * z^2)
     return sqrt(r2)

@@ -20,20 +20,21 @@ const RTC = RayTracingGR
     @test_throws ArgumentError PulsarRegion(50.0, 5.0)   # R_out > R_in
 end
 
-@testset "PulsarRegion - condition in each coordinate system" begin
+@testset "PulsarRegion - surfaces in each coordinate system" begin
     region = PulsarRegion(5.0, 50.0)
     ks = Kerr.KerrSchildCoordinates(1.0, 0.1)
     bl = Kerr.BoyerLindquistCoordinates(1.0, 0.1)
     # Boyer-Lindquist (t, r, θ, φ): inside, on the borders and outside
-    @test RTC.region_condition(region, bl, SVector(0.0, 10.0, 1.0, 0.5)) > 0
-    @test RTC.region_condition(region, bl, SVector(0.0,  5.0, 1.0, 0.5)) == 0
-    @test RTC.region_condition(region, bl, SVector(0.0, 50.0, 1.0, 0.5)) == 0
-    @test RTC.region_condition(region, bl, SVector(0.0,  4.0, 1.0, 0.5)) < 0
-    @test RTC.region_condition(region, bl, SVector(0.0, 60.0, 1.0, 0.5)) < 0
+    @test RTC.inner_boundary(bl, region, SVector(0.0, 10.0, 1.0, 0.5)) > 0
+    @test RTC.outer_boundary(bl, region, SVector(0.0, 10.0, 1.0, 0.5)) > 0
+    @test RTC.inner_boundary(bl, region, SVector(0.0,  5.0, 1.0, 0.5)) == 0
+    @test RTC.outer_boundary(bl, region, SVector(0.0, 50.0, 1.0, 0.5)) == 0
+    @test RTC.inner_boundary(bl, region, SVector(0.0,  4.0, 1.0, 0.5)) < 0
+    @test RTC.outer_boundary(bl, region, SVector(0.0, 60.0, 1.0, 0.5)) < 0
     # Kerr-Schild (t, x, y, z): on the axis r = |z|
-    @test RTC.region_condition(region, ks, SVector(0.0, 0.0, 0.0, 10.0)) > 0
-    @test RTC.region_condition(region, ks, SVector(0.0, 0.0, 0.0,  4.0)) < 0
-    @test RTC.region_condition(region, ks, SVector(0.0, 0.0, 0.0, 60.0)) < 0
+    @test RTC.inner_boundary(ks, region, SVector(0.0, 0.0, 0.0, 10.0)) > 0
+    @test RTC.inner_boundary(ks, region, SVector(0.0, 0.0, 0.0,  4.0)) < 0
+    @test RTC.outer_boundary(ks, region, SVector(0.0, 0.0, 0.0, 60.0)) < 0
 end
 
 # Photons emitted between r = 8 and r = 15 in random-like directions, in Kerr-Schild coordinates
@@ -60,20 +61,20 @@ end
     cfg  = RTC.Configuration(spacetime = spacetime, equations = RTC.GeodesicEquationsVacuum(),
                              backend = KernelAbstractions.CPU(), u0 = SVector{8,T}(data[:, 1]),
                              tspan = (zero(T), T(500)))
-    ep   = RTC.Ensemble_Problem(cfg, data)
+    ep   = RTC.Ensemble_Problem(cfg, data, region)
 
     # The type of callback is chosen from the backend
     cb_cpu = boundary_callback(region, cfg)                 # configuration.backend = CPU()
     cb_gpu = boundary_callback(region, FakeGPUBackend())    # any KernelAbstractions.GPU (defined in ensemble_tests.jl)
-    @test cb_cpu isa SciMLBase.ContinuousCallback
+    @test cb_cpu isa SciMLBase.VectorContinuousCallback
     @test cb_gpu isa SciMLBase.DiscreteCallback
-    @test boundary_callback(region, KernelAbstractions.CPU()) isa SciMLBase.ContinuousCallback
+    @test boundary_callback(region, KernelAbstractions.CPU()) isa SciMLBase.VectorContinuousCallback
     @test isbits(cb_gpu.condition) && isbits(cb_gpu.affect!)   # they travel to the GPU kernel
 
     tol  = T == Float64 ? T(1e-10) : T(1e-6)
     atol_border = T == Float64 ? 1e-10 : 1e-3
 
-    # CPU: Tsit5 + ContinuousCallback; GPU kernel (run on the CPU): GPUTsit5 + DiscreteCallback with bisection
+    # CPU: Tsit5 + VectorContinuousCallback; GPU kernel (run on the CPU): GPUTsit5 + DiscreteCallback with bisection
     cpu = SciMLBase.solve(ep, Tsit5(), SciMLBase.EnsembleThreads(); trajectories = n, callback = cb_cpu,
                           save_everystep = false, save_start = false, abstol = tol, reltol = tol)
     gpu = SciMLBase.solve(ep, GPUTsit5(), EnsembleGPUKernel(KernelAbstractions.CPU()); trajectories = n,

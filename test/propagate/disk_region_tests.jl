@@ -32,23 +32,20 @@ end
     @test abs(coordinate_z(bl, SVector(0.0, 10.0, π / 2, 0.5))) < 1e-14       # equatorial plane
 
     disk = AccretionDiskRegion(2.0, 60.0, 4.0, 15.0)
-    # Boyer-Lindquist (t, r, θ, φ): the condition changes sign across the plane and at R_min, R_max
-    @test RTD.region_condition(disk, bl, SVector(0.0, 10.0, 1.0, 0.0)) > 0     # above the plane, between the radii
-    @test RTD.region_condition(disk, bl, SVector(0.0, 10.0, 2.0, 0.0)) < 0     # below the plane
-    @test RTD.region_condition(disk, bl, SVector(0.0, 70.0, 1.0, 0.0)) < 0     # beyond R_max
-    # Which crossings stop the ray
-    @test  RTD.stops_at_boundary(disk, bl, SVector(0.0, 10.0, π / 2, 0.0))     # plane inside the disk
-    @test !RTD.stops_at_boundary(disk, bl, SVector(0.0, 30.0, π / 2, 0.0))     # plane outside the disk
-    @test  RTD.stops_at_boundary(disk, bl, SVector(0.0, 2.0, 1.0, 0.0))        # r = R_min
-    @test  RTD.stops_at_boundary(disk, bl, SVector(0.0, 60.0, 1.0, 0.0))       # r = R_max
-    # PulsarRegion: every crossing stops (default)
-    @test  RTD.stops_at_boundary(PulsarRegion(5.0, 50.0), bl, SVector(0.0, 5.0, 1.0, 0.0))
+    # Boyer-Lindquist (t, r, θ, φ): surfaces R_min, R_max and the equatorial plane
+    @test RTD.inner_boundary(bl, disk, SVector(0.0,  1.5, 1.0, 0.0)) < 0       # inside R_min
+    @test RTD.outer_boundary(bl, disk, SVector(0.0, 70.0, 1.0, 0.0)) < 0       # beyond R_max
+    @test RTD.equatorial_plane(bl, disk, SVector(0.0, 10.0, 1.0, 0.0)) > 0     # above the plane
+    @test RTD.equatorial_plane(bl, disk, SVector(0.0, 10.0, 2.0, 0.0)) < 0     # below the plane
+    # Where the equatorial plane stops the ray
+    @test  RTD.on_disk(bl, disk, SVector(0.0, 10.0, π / 2, 0.0))               # inside the disk
+    @test !RTD.on_disk(bl, disk, SVector(0.0, 30.0, π / 2, 0.0))               # outside the disk
 
     # The GPU version of the callback travels to the GPU kernel: condition and affect! must be isbits
     cb_gpu = boundary_callback(disk, FakeGPUBackend())
     @test cb_gpu isa SciMLBase.DiscreteCallback
     @test isbits(cb_gpu.condition) && isbits(cb_gpu.affect!)
-    @test boundary_callback(disk, KernelAbstractions.CPU()) isa SciMLBase.ContinuousCallback
+    @test boundary_callback(disk, KernelAbstractions.CPU()) isa SciMLBase.VectorContinuousCallback
 end
 
 # Ray from the point x (Kerr-Schild) in the spatial direction n, with null momentum (g_{μν} k^μ k^ν = 0)
@@ -71,9 +68,9 @@ end
     cfg = RTD.Configuration(spacetime = spacetime, equations = RTD.GeodesicEquationsVacuum(),
                             backend = KernelAbstractions.CPU(), u0 = SVector{8}(data[:, 1]), tspan = (zero(T), T(500)))
     tol = T == Float64 ? T(1e-10) : T(1e-6)
-    ep  = RTD.Ensemble_Problem(cfg, data)
+    ep  = RTD.Ensemble_Problem(cfg, data, disk)
 
-    # CPU: ContinuousCallback; GPU kernel (run on the CPU): DiscreteCallback with bisection + Newton step
+    # CPU: VectorContinuousCallback; GPU kernel (run on the CPU): DiscreteCallback with bisection + Newton step
     cpu = propagate(cfg, data, disk; alg = Tsit5(), abstol = tol, reltol = tol)
     gpu = stack(SciMLBase.solve(ep, GPUTsit5(), EnsembleGPUKernel(KernelAbstractions.CPU()); trajectories = 4,
                                 callback = boundary_callback(disk, FakeGPUBackend()), merge_callbacks = true,

@@ -47,10 +47,13 @@ function propagate(configuration::Configuration{N,T}, initial_data::AbstractMatr
     options = (; abstol = default_tolerance(T), reltol = default_tolerance(T), adaptive = true,
                  save_everystep = false, save_start = false, kwargs...)
 
-    ep  = Ensemble_Problem(configuration, initial_data)
-    cb  = boundary_callback(region, configuration.backend)
-    sol = solve_ensemble(ep, alg, configuration.backend, size(initial_data, 2), cb; options...)
-    return stack(sol.u)   # N × n: final state of each ray, one column per ray
+    backend = configuration.backend
+
+    ep     = Ensemble_Problem(configuration, initial_data, region)
+    cb     = boundary_callback(region, backend)
+    sol    = solve_ensemble(ep, alg, backend, size(initial_data, 2), cb; options...)
+    finals = sol.u
+    return stack(finals)   # N × n: final state of each ray, one column per ray
 end
 
 # Keywords, like Configuration: propagate(configuration = ..., initial_data = ..., region = ..., alg = ..., reltol = ...)
