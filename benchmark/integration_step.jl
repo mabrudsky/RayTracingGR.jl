@@ -79,14 +79,16 @@ for res in results
 end
 
 # ---------------- figure ----------------
-nres  = length(results)
-names = [res.name * ", tol " * res.label for res in results]
-fig   = Figure(size = (900, 500))
-ax    = Axis(fig[1, 1]; xlabel = "tiempo de un paso [µs]", yticks = (1:nres, names), yreversed = true,
-             title = "Costo de un paso de integración uₙ → uₙ₊₁ en CPU (Float64)",
-             subtitle = "Vern9, tolerancias 5ε y 1e-13, incluye control del error y chequeo del borde\n" *
-                        "Púlsar en Kerr-Schild (a = 0.9), $(Sys.cpu_info()[1].model)")
+nres   = length(results)
+names  = [res.name * ", tol " * res.label for res in results]
 colors = [res.name == "geodésica" ? :steelblue : :darkorange for res in results]
+fig    = Figure(size = (1400, 520))
+Label(fig[0, 1:2], "CPU (Float64), Vern9, tolerancias 5ε y 1e-13. Púlsar en Kerr-Schild (a = 0.9), $(Sys.cpu_info()[1].model)";
+      fontsize = 16, font = :bold)
+
+# left panel: one step u_n -> u_{n+1}
+ax = Axis(fig[1, 1]; xlabel = "tiempo de un paso [µs]", yticks = (1:nres, names), yreversed = true,
+          title = "Un paso uₙ → uₙ₊₁ (incluye control del error y chequeo del borde)")
 barplot!(ax, 1:nres, [res.t_step for res in results]; direction = :x, color = colors)
 for (i, res) in enumerate(results)
     # one point per measured state: the cost does not depend on where the ray is
@@ -95,7 +97,20 @@ for (i, res) in enumerate(results)
     text!(ax, maximum(points), i; text = @sprintf("   %.1f µs por paso", res.t_step), align = (:left, :center), fontsize = 14)
 end
 xlims!(ax, 0, 1.7 * maximum(res.t_step for res in results))
-Label(fig[2, 1], "Barra: mediana. Puntos: cada uno de los $NSTATES estados medidos, desde la emisión hasta el borde.";
+
+# right panel: whole trajectory = (number of steps) × (cost of one step)
+t_traj = [res.n_steps * res.t_step / 1000 for res in results]
+ax2 = Axis(fig[1, 2]; xlabel = "tiempo de la trayectoria completa [ms]", yticks = (1:nres, fill("", nres)),
+           yreversed = true, title = "Trayectoria completa, emisión → borde (pasos × costo de un paso)")
+barplot!(ax2, 1:nres, t_traj; direction = :x, color = colors)
+for (i, res) in enumerate(results)
+    text!(ax2, t_traj[i], i; text = @sprintf("   %d pasos → %.2f ms", res.n_steps, t_traj[i]),
+          align = (:left, :center), fontsize = 14)
+end
+xlims!(ax2, 0, 1.7 * maximum(t_traj))
+
+Label(fig[2, 1:2], "Izquierda: barra = mediana, puntos = cada uno de los $NSTATES estados medidos, desde la emisión hasta el borde. " *
+      "Derecha: cantidad de pasos del rayo × mediana del paso.";
       fontsize = 12)
 path = joinpath(@__DIR__, "integration_step.png")
 save(path, fig; px_per_unit = 2)

@@ -217,20 +217,28 @@ Todo el código que corre dentro de un kernel de GPU sigue estas reglas:
 ¿Cuánto cuesta, dado un estado $u_n$ de un rayo, obtener el siguiente $u_{n+1}$? Es un paso de integración
 completo, igual al que hace la simulación entre dos estados: las evaluaciones del lado derecho $f(u)$ (16
 etapas de `Vern9`, más 10 que necesita la interpolación con la que el callback busca el cruce del borde),
-la combinación de las etapas, el control del error y el chequeo del borde. Se mide
-con dos tolerancias: $5\,\varepsilon_{\text{Float64}} \approx 1.1\times10^{-15}$ (la de RayTracingGR por
-defecto) y $10^{-13}$ (la de Skylight).
+la combinación de las etapas, el control del error y el chequeo del borde.
+
+## RayTracingGR con las dos tolerancias
+
+Tolerancias ($\text{reltol} = \text{abstol}$): $5\,\varepsilon_{\text{Float64}} \approx 1.1\times10^{-15}$ (la de
+RayTracingGR por defecto) y $10^{-13}$.
 
 ![Costo de un paso de integración en CPU](benchmark/integration_step.png)
 
-| CPU, Float64 | Tolerancia | Un paso $u_n \to u_{n+1}$ | Una trayectoria completa (emisión → borde) |
-|---|---|---|---|
-| Geodésica | $5\,\varepsilon$ | $\approx 4.7\ \mu\text{s}$ | $\approx 72$ pasos $\to \approx 0.34\ \text{ms}$ |
-| Geodésica | $10^{-13}$ | $\approx 4.7\ \mu\text{s}$ | $\approx 35$ pasos $\to \approx 0.16\ \text{ms}$ |
-| Transporte paralelo | $5\,\varepsilon$ | $\approx 4.8\ \mu\text{s}$ | $\approx 68$ pasos $\to \approx 0.33\ \text{ms}$ |
-| Transporte paralelo | $10^{-13}$ | $\approx 4.8\ \mu\text{s}$ | $\approx 33$ pasos $\to \approx 0.16\ \text{ms}$ |
+| CPU, Float64 | $5\,\varepsilon \approx 1.1\times10^{-15}$ | $10^{-13}$ |
+|---|---|---|
+| Geodésica: un paso $u_n \to u_{n+1}$ | $\approx 4.6\ \mu\text{s}$ | $\approx 4.8\ \mu\text{s}$ |
+| Geodésica: trayectoria completa (emisión → borde) | $\approx 72$ pasos $\to \approx 0.33\ \text{ms}$ | $\approx 35$ pasos $\to \approx 0.17\ \text{ms}$ |
+| Transporte paralelo: un paso $u_n \to u_{n+1}$ | $\approx 4.7\ \mu\text{s}$ | $\approx 4.9\ \mu\text{s}$ |
+| Transporte paralelo: trayectoria completa (emisión → borde) | $\approx 68$ pasos $\to \approx 0.32\ \text{ms}$ | $\approx 33$ pasos $\to \approx 0.16\ \text{ms}$ |
+| Error: variación de las cantidades conservadas (mediana / p99)¹ | $2.8\times10^{-14}$ / $2.8\times10^{-13}$ | $3.6\times10^{-12}$ / $2.0\times10^{-11}$ |
 
-El costo de un paso no depende de la tolerancia; con $10^{-13}$ la trayectoria necesita la mitad de pasos.
+¹ Transporte paralelo de $10^4$ rayos en Kerr (Boyer-Lindquist, $a = 0.6$) con disco de acreción, el
+escenario de la comparación con Skylight (sección siguiente).
+
+El costo de un paso no depende de la tolerancia; con $10^{-13}$ la trayectoria necesita la mitad de pasos y
+el error es $\sim 100$ veces mayor.
 El transporte paralelo cuesta casi lo mismo que la geodésica: $\Gamma^\lambda{}_{\mu\nu}k^\mu$ se calcula una
 vez y se usa para las tres ecuaciones ($k$, $e_x$, $e_y$).
 
@@ -240,13 +248,14 @@ Cómo se mide (`benchmark/integration_step.jl`, BenchmarkTools):
    guarda cada estado $u_n$ con el tamaño de paso $h_n$ que usó la simulación.
 2. Para 7 estados a lo largo del rayo, desde la emisión hasta el borde, `@benchmark` repite muchas veces
    el mismo paso $u_n \to u_{n+1}$. Rearmar el integrador antes de cada repetición no se cuenta.
-3. La barra es la mediana; los puntos son los 7 estados. El costo no depende de dónde está el rayo ni del
-   tamaño del paso.
+3. Panel izquierdo: la barra es la mediana; los puntos son los 7 estados. El costo no depende de dónde
+   está el rayo ni del tamaño del paso.
+4. Panel derecho: la trayectoria completa es la cantidad de pasos del rayo por la mediana del paso.
 
 Notas:
 
-- Entre corridas el resultado varía poco (en tres corridas: geodésica $4.6$ a $4.7\ \mu\text{s}$,
-  transporte paralelo $4.8$ a $4.9\ \mu\text{s}$).
+- Entre corridas el resultado varía poco (en cuatro corridas: geodésica $4.6$ a $4.8\ \mu\text{s}$,
+  transporte paralelo $4.7$ a $4.9\ \mu\text{s}$), lo mismo que entre las dos tolerancias.
 - Una trayectoria tarda (pasos) $\times$ (costo de un paso), más un costo fijo por cada llamada a
   `propagate` (armar el problema y devolver el resultado), que se reparte entre todos los rayos de la
   llamada. Es chico frente a una trayectoria: medido como `propagate` de un rayo menos `solve` del mismo
@@ -257,6 +266,35 @@ Para volver a medir y regenerar el gráfico:
 ```bash
 julia --project=benchmark benchmark/integration_step.jl
 ```
+
+## Comparación con Skylight (misma tolerancia)
+
+Las dos librerías con la **misma tolerancia** ($\text{reltol} = \text{abstol} = 10^{-13}$), el mismo integrador
+(`Vern9`), las mismas versiones de OrdinaryDiffEq y SciMLBase, los mismos datos iniciales y guardando lo
+mismo (solo el estado final de cada rayo). Transporte paralelo de $10^4$ rayos en Kerr (Boyer-Lindquist,
+$a = 0.6$) con disco de acreción, CPU, Float64 (2026-12-06, commit `a017d88`).
+
+![Comparación con Skylight a la misma tolerancia](benchmark/skylight_comparison.png)
+
+| CPU, Float64, tolerancia $10^{-13}$ | Skylight | RayTracingGR | RayTracingGR / Skylight |
+|---|---|---|---|
+| Simulación completa, 8 hilos | $2.38\ \text{s}$ | $2.14\ \text{s}$ | $0.89$ |
+| Simulación completa, 1 hilo | $9.13\ \text{s}$ | $8.58\ \text{s}$ | $0.96$ |
+| Un paso $u_n \to u_{n+1}$ | $4.7\ \mu\text{s}$ | $4.2\ \mu\text{s}$ | $0.89$ |
+| Una evaluación de $f(u)$ | $88\ \text{ns}$ | $76\ \text{ns}$ | $0.86$ |
+| Una evaluación de Christoffel | $35\ \text{ns}$ (fórmulas analíticas) | $64\ \text{ns}$ (derivación automática) | $1.85$ |
+| Memoria pedida (8 hilos) | $0.96\ \text{GiB}$ | $0.77\ \text{GiB}$ | |
+| Error (mediana / p99) | $3.6\times10^{-12}$ / $2.0\times10^{-11}$ | $3.6\times10^{-12}$ / $2.0\times10^{-11}$ | |
+
+- Con la misma tolerancia las dos dan el mismo error y el mismo resultado físico (1862 rayos en el disco,
+  102 en el horizonte, 8036 escapan), y RayTracingGR es $1.12$ veces más rápida con 8 hilos y $1.04$ veces
+  con 1 hilo. Los cocientes son la mediana ronda por ronda de corridas intercaladas.
+- Christoffel cuesta más en RayTracingGR, pero $f(u)$ cuesta menos: $\Gamma^\lambda{}_{\mu\nu}k^\mu$ se
+  calcula una vez y se reusa para las tres ecuaciones.
+- Skylight, tal como lo llama `integrate`, guarda además todos los pasos de cada rayo: $3.16\ \text{s}$ y
+  $6.55\ \text{GiB}$ con 8 hilos.
+- El paso cuesta distinto que en la sección anterior porque la métrica (Boyer-Lindquist en lugar de
+  Kerr-Schild) y la región son otras.
 
 ---
 
