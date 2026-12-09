@@ -16,6 +16,9 @@ jobs:
     name: Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.arch }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    # pre (Julia 1.14 beta) may fail: the GPU test packages need LLVM.jl 9 (KernelAbstractions 0.9, required
+    # by DiffEqGPU), which does not support Julia 1.14. Remove when DiffEqGPU accepts KernelAbstractions 0.10.
+    continue-on-error: ${{ matrix.version == 'pre' }}
     permissions: # needed to allow julia-actions/cache to proactively delete old caches that it has created
       actions: write
       contents: read
