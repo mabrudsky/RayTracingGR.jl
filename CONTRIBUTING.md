@@ -31,9 +31,16 @@ Las tareas pendientes, el historial de cambios y la revisión de código están 
 # Tests
 
 ```julia
-# desde la carpeta del proyecto
-julia --project=. -e "using Pkg; Pkg.test()"
+using Pkg
+Pkg.test("RayTracingGR")                         # con la librería instalada
 ```
+
+```bash
+julia --project=. -e "using Pkg; Pkg.test()"     # desde la carpeta del proyecto
+```
+
+Si la computadora tiene una GPU que funciona, los mismos comandos corren además los tests en esa GPU
+(ver [Prueba en GPU](#prueba-en-gpu)).
 
 | Archivo | Qué comprueba |
 |---|---|
@@ -46,60 +53,35 @@ julia --project=. -e "using Pkg; Pkg.test()"
 | `test/propagate/disk_region_tests.jl` | `AccretionDiskRegion`: constructores y errores; `coordinate_z` en Kerr-Schild y Boyer-Lindquist; signos de las superficies (`radial_boundary`, `equatorial_plane`) y dónde el plano detiene el rayo (`on_disk`); callback de CPU `VectorContinuousCallback` y de GPU isbits. Cuatro rayos de resultado conocido (pega en el disco, cruza el plano afuera del disco y escapa por debajo, cae a $R_{\text{in}}$, escapa por arriba) en CPU y en el kernel de GPU ejecutado en la CPU, Float64 y Float32. |
 | `test/propagate/solve_tests.jl` | `propagate`: valores por defecto (`Vern9` en CPU, `GPUTsit5` en GPU, tolerancia $5\,\varepsilon_T$); CPU Float64 con `Vern9` (borde $< 10^{-10}$, condición nula $< 10^{-12}$); Float32 con `Tsit5`; cambio de algoritmo y opciones; errores por algoritmo incompatible con el backend u opciones internas. |
 | `test/propagate/constants_of_motion_tests.jl` | Cadena completa (métrica → Christoffel → ecuaciones → solver → callback): $g_{\mu\nu}k^\mu k^\nu = 0$, $E = -k_t$, $L_z = x\,k_y - y\,k_x$ y la constante de Carter $Q$ se conservan entre el principio y el final de cada rayo ($a = 0.1$ y $0.9$; Float64 con `Vern9` y Float32 con `Tsit5`). |
+| `test/gpu/propagate_gpu_tests.jl` | Solo con GPU. `propagate` en la GPU, Float32: sin memoria pedida dentro del kernel (púlsar y disco); $10^4$ y $10^5$ rayos, cada uno a $\leq 3$ ulp de su borde; mismo borde que la CPU en Float64 y diferencia relativa mediana $< 10^{-5}$; disco de acreción con el mismo final que la CPU. |
+| `test/gpu/callback_gpu_tests.jl` | Solo con GPU. `boundary_callback(region, backend)` usado directamente con `solve` y `EnsembleGPUKernel`: `DiscreteCallback`, sin memoria dentro del kernel, $10^4$ rayos a $\leq 3$ ulp del borde, mismo borde que `Tsit5` en la CPU salvo unos pocos rayos rasantes ($\leq m/500$: entran a $r < R_\text{in}$ y salen dentro de un mismo paso de la GPU, ver TAREAS). |
 
 Las alocaciones se miden dentro de una función: medidas en el ámbito global (o con un alias global
 no constante) dan resultados falsos.
 
 # Prueba en GPU
 
-El CI no tiene GPU: `Pkg.test()` ejecuta el código del kernel de GPU en la CPU
-(`EnsembleGPUKernel(CPU())`). La prueba en una GPU NVIDIA real está en `test/gpu/`, con su propio
-entorno (CUDA, DiffEqGPU, ...), y se corre a mano:
+`Pkg.test()` busca solo la GPU de la computadora y, si encuentra una que funciona, corre en ella los
+tests de `test/gpu/`. No hay que elegir la GPU ni instalar nada aparte: los paquetes de las cuatro GPUs
+son dependencias de test y `Pkg.test` los instala.
 
-```julia
-# desde la carpeta del proyecto (la primera vez: instantiate)
-julia --project=test/gpu -e "using Pkg; Pkg.instantiate()"
-julia -t auto --project=test/gpu test/gpu/callback_gpu.jl
-```
+| GPU | Paquete | Archivo de backend | Probada en GPU real |
+|---|---|---|---|
+| NVIDIA | CUDA.jl | `backend_cuda.jl` | Sí (A30, con los scripts anteriores, antes de `move_to_crossing!`) |
+| AMD | AMDGPU.jl | `backend_amdgpu.jl` | No |
+| Intel | oneAPI.jl | `backend_oneapi.jl` | Sí (Intel Arc, Windows): todos los tests OK |
+| Apple | Metal.jl | `backend_metal.jl` | No |
 
-`callback_gpu.jl` prueba `boundary_callback(region, CUDABackend())` con `GPUTsit5` y
-`EnsembleGPUKernel(CUDABackend())` en Float32. Con un backend de GPU, `boundary_callback` devuelve un
-`DiscreteCallback` + `move_to_crossing!` (bisección sobre la interpolación del integrador y un paso de
-Newton), todo `@inline` (`ContinuousCallback` hace que el integrador escape a la memoria dinámica de la GPU: issue #219 de DiffEqGPU).
-El script muestra:
+`test/gpu/gpu_tests.jl` carga los paquetes (Metal.jl solo en macOS; CUDA.jl, AMDGPU.jl y oneAPI.jl en
+el resto), toma la primera GPU que funciona en ese orden e incluye su archivo de backend, que define
+`gpu_backend()`, `gpu_name()` y `device_llvm(f)` (el código LLVM del kernel). Sin GPU imprime
+"No GPU found" y los saltea; el código del kernel de GPU se sigue probando en la CPU
+(`EnsembleGPUKernel(CPU())`, en `test/propagate/`). El CI no tiene GPU.
 
-1. si el kernel aloca memoria dentro de la GPU (`gpu_malloc`, causa del error "Out of dynamic GPU memory");
-2. corridas con cada vez más rayos (variable `NRAYS`, por defecto `10000,100000,1000000`): cuántos rayos
-   pegan en la estrella, cuántos escapan, distancia máxima al borde y tiempo;
-3. comparación con la CPU (`Tsit5` + `EnsembleThreads`) en los primeros `NCPU` rayos.
-
-Con `TRY_CONTINUOUS=true` prueba además el callback de CPU (`VectorContinuousCallback`) en la GPU (al final, porque falla por el
-#219). Sin una GPU NVIDIA disponible, ejecuta el kernel en la CPU.
-Ejemplo con otros tamaños: `NRAYS=100000,5000000 julia -t auto --project=test/gpu test/gpu/callback_gpu.jl`.
-
-En Julia 1.10, `test/gpu/Project.toml` no reconoce la sección `[sources]`: la primera vez hay que correr
-`Pkg.develop(path = ".")` con `--project=test/gpu` en lugar de `Pkg.instantiate()`.
-
-**`propagate_gpu.jl`** prueba `propagate` completo en una GPU real, con NVIDIA, AMD, Intel o Apple. El script
-activa solo su entorno, así que se corre sin `--project`:
-
-```bash
-julia -t auto test/gpu/propagate_gpu.jl                # GPU por defecto: metal en macOS, cuda en el resto
-GPU=amdgpu julia -t auto test/gpu/propagate_gpu.jl     # otra GPU: cuda, amdgpu, oneapi o metal
-```
-
-| `GPU` | Paquete | Entorno | Archivo de backend | Probado en GPU real |
-|---|---|---|---|---|
-| `cuda` | CUDA.jl | `test/gpu/` | `backend_cuda.jl` | Sí (A30) |
-| `amdgpu` | AMDGPU.jl | `test/gpu/amdgpu/` | `backend_amdgpu.jl` | No |
-| `oneapi` | oneAPI.jl | `test/gpu/oneapi/` | `backend_oneapi.jl` | No |
-| `metal` | Metal.jl | `test/gpu/metal/` | `backend_metal.jl` | No |
-
-Todo lo que depende de la GPU (el backend, el nombre del dispositivo, la memoria y el chequeo de memoria dentro
-del kernel) está en el archivo de backend; el resto del script es igual para todas. Si una de esas funciones no
-anda en una GPU, el script imprime "could not be checked" o "(unknown)" y sigue. Imprime si la GPU soporta
-Float64: las de Apple y algunas de Intel no, y ahí todo se corre en Float32 (`propagate` da un error claro si se
-le pasa Float64).
+En la GPU todo se corre en Float32 (las de Apple y algunas de Intel no tienen Float64) y se compara con
+la CPU en Float64. El chequeo de memoria busca `gpu_malloc` en el código del kernel: si el kernel pide
+memoria mientras corre, muchos rayos llenan la memoria de la GPU ("Out of dynamic GPU memory"), y en
+GPUs sin memoria dinámica (Intel, Apple) el kernel ni siquiera compila.
 
 # Benchmarks
 

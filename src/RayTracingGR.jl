@@ -4,7 +4,7 @@ module RayTracingGR
     import LinearAlgebra: dot
     import KernelAbstractions: Backend, CPU, GPU, get_backend, supports_float64
     import SciMLBase: ODEProblem, EnsembleProblem, remake, solve, EnsembleThreads, AbstractODEAlgorithm,
-                      VectorContinuousCallback, DiscreteCallback, terminate!, change_t_via_interpolation!
+                      VectorContinuousCallback, DiscreteCallback, terminate!
     import OrdinaryDiffEqVerner: Vern9
     import DiffEqGPU: GPUTsit5, EnsembleGPUKernel, GPUODEAlgorithm
 

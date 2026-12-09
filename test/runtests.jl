@@ -11,4 +11,5 @@ using Test
     include("propagate/disk_region_tests.jl")
     include("propagate/solve_tests.jl")
     include("propagate/constants_of_motion_tests.jl")
+    include("gpu/gpu_tests.jl")   # only if the computer has a GPU (NVIDIA, AMD, Intel or Apple)
 end

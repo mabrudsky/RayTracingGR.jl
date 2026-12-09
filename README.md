@@ -380,18 +380,17 @@ propagate/
 </details>
 
 <details>
-<summary><b>gpu/</b>: prueba en GPU real (se corre a mano, no en el CI)</summary>
+<summary><b>gpu/</b>: tests en GPU real (Pkg.test los corre solo si hay GPU)</summary>
 
 ```text
 gpu/
-├── Project.toml              # entorno NVIDIA (CUDA, DiffEqGPU, ...)
-├── amdgpu/ oneapi/ metal/    # entornos AMD (AMDGPU.jl), Intel (oneAPI.jl), Apple (Metal.jl)
-├── backend_cuda.jl           # lo que depende de cada GPU: backend, nombre, memoria,
-├── backend_amdgpu.jl         #   chequeo de memoria dentro del kernel
-├── backend_oneapi.jl         #   (AMD, Intel y Apple: escritos, sin probar en GPU real)
+├── gpu_tests.jl              # busca la GPU (NVIDIA, AMD, Intel o Apple) e incluye los tests; sin GPU los saltea
+├── backend_cuda.jl           # lo que depende de cada GPU: backend, nombre,
+├── backend_amdgpu.jl         #   código LLVM del kernel (chequeo de memoria)
+├── backend_oneapi.jl
 ├── backend_metal.jl
-├── callback_gpu.jl           # boundary_callback en GPU (solo CUDA): escala, memoria, comparación con CPU
-└── propagate_gpu.jl          # propagate en GPU (GPU=cuda|amdgpu|oneapi|metal): memoria, corte en ulp, CPU Float64, disco
+├── propagate_gpu_tests.jl    # propagate en GPU: memoria, corte en ulp, CPU Float64, disco
+└── callback_gpu_tests.jl     # boundary_callback con solve en GPU: memoria, corte en ulp, CPU
 ```
 
 </details>

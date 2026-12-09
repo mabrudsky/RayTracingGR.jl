@@ -80,8 +80,13 @@ boundary_callback(::AccretionDiskRegion, ::CPU) =
     x         = SVector(u[1], u[2], u[3], u[4])
     xprev     = SVector(uprev[1], uprev[2], uprev[3], uprev[4])
 
+    radial_boundary(spacetime, region, x) <= 0 && return true
+
+    # The plane is crossed inside the step: the ray stops if the crossing point is on the disk
     crosses_plane = signbit(equatorial_plane(spacetime, region, xprev)) != signbit(equatorial_plane(spacetime, region, x))
-    return radial_boundary(spacetime, region, x) <= 0 || (on_disk(spacetime, region, x) && crosses_plane)
+    crosses_plane || return false
+    u_cross = integrator(crossing_time(integrator, equatorial_plane, integrator.tprev, integrator.t))
+    return on_disk(spacetime, region, SVector(u_cross[1], u_cross[2], u_cross[3], u_cross[4]))
 end
 
 @inline function affect_disk_gpu!(integrator)
