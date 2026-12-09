@@ -1,4 +1,5 @@
 include("spacetime_types.jl")
+include("coordinates.jl")
 include("christoffel.jl")
 
 #= Declare "metric" and "metric_inverse" here first, with no

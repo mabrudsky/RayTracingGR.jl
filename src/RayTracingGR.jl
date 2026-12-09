@@ -15,6 +15,9 @@ module RayTracingGR
     
     # Export spacetime module
     export Kerr
+
+    # Export coordinate systems
+    export CartesianCoordinate, SphericalCoordinate
     
     # Export spacetime functions
     export metric, metric_inverse, christoffel, coordinate_radius, coordinate_z, equatorial_coordinate

@@ -304,7 +304,8 @@ configuration/
 ```text
 spacetime/
 ├── spacetime.jl              # punto de entrada; declara metric / metric_inverse / numtype / coordinate_radius
-├── spacetime_types.jl        # AbstractKerrSpacetime, tipos de coordenadas
+├── spacetime_types.jl        # AbstractKerrSpacetime, AbstractCoordinate
+├── coordinates.jl            # CartesianCoordinate, SphericalCoordinate (exportados)
 ├── christoffel.jl            # christoffel genérico (fallback) vía ForwardDiff
 └── Kerr/
     ├── Kerr.jl               # submódulo `Kerr`
@@ -441,6 +442,7 @@ flowchart TD
     C --> C1[config_types.jl]
     A --> D[spacetime/spacetime.jl]
     D --> D1[spacetime_types.jl]
+    D --> D4[coordinates.jl]
     D --> D2[christoffel.jl]
     D --> D3["function metric end<br/>function metric_inverse end"]
     D --> K["Kerr/Kerr.jl<br/>(module Kerr)"]
